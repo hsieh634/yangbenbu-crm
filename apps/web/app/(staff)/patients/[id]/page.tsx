@@ -19,8 +19,12 @@ import { AlertTriangle, ArrowLeft, Eye, EyeOff, Lock, Pencil } from 'lucide-reac
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { TaskList } from '@/components/follow-ups/task-list';
+import { CarePlansPanel } from '@/components/patients/care-plans-panel';
 import { DispensesPanel } from '@/components/patients/dispenses-panel';
+import { ObservationsPanel } from '@/components/patients/observations-panel';
 import { PackagesPanel } from '@/components/patients/packages-panel';
+import { QuestionnairesPanel } from '@/components/patients/questionnaires-panel';
 import { RequirePermission } from '@/components/shell/guards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,7 +39,16 @@ import { AUDIT_ACTION_LABELS, GENDER_LABELS } from '@/lib/labels';
 import { useClinicConfig } from '@/lib/queries';
 import { ageFrom, formatDateTime, formatDay, formatTime } from '@/lib/utils';
 
-type Tab = 'overview' | 'visits' | 'packages' | 'dispenses' | 'audit';
+type Tab =
+  | 'overview'
+  | 'visits'
+  | 'questionnaires'
+  | 'observations'
+  | 'care-plans'
+  | 'follow-ups'
+  | 'packages'
+  | 'dispenses'
+  | 'audit';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -397,6 +410,12 @@ function Detail() {
   const tabs: { value: Tab; label: string }[] = [
     { value: 'overview', label: '總覽' },
     { value: 'visits', label: '就診紀錄' },
+    ...(can('health:read') || can('questionnaire:assign')
+      ? [{ value: 'questionnaires' as const, label: '問卷' }]
+      : []),
+    ...(can('health:read') ? [{ value: 'observations' as const, label: '健康數據' }] : []),
+    ...(can('care_plan:read') ? [{ value: 'care-plans' as const, label: '調理方案' }] : []),
+    ...(can('follow_up:read') ? [{ value: 'follow-ups' as const, label: '追蹤' }] : []),
     ...(can('package:read') ? [{ value: 'packages' as const, label: '療程' }] : []),
     ...(can('medication:read') ? [{ value: 'dispenses' as const, label: '領藥' }] : []),
     ...(can('audit:read') ? [{ value: 'audit' as const, label: '稽核紀錄' }] : []),
@@ -440,6 +459,16 @@ function Detail() {
 
       {tab === 'overview' && <Overview p={p} />}
       {tab === 'visits' && <Visits patientId={p.id} />}
+      {tab === 'questionnaires' && <QuestionnairesPanel patientId={p.id} />}
+      {tab === 'observations' && <ObservationsPanel patientId={p.id} />}
+      {tab === 'care-plans' && <CarePlansPanel patientId={p.id} />}
+      {tab === 'follow-ups' && (
+        <TaskList
+          query={{ view: 'all', patientId: p.id }}
+          showPatient={false}
+          emptyTitle="沒有追蹤任務"
+        />
+      )}
       {tab === 'packages' && <PackagesPanel patientId={p.id} />}
       {tab === 'dispenses' && <DispensesPanel patientId={p.id} />}
       {tab === 'audit' && <AuditTrail patientId={p.id} />}

@@ -780,7 +780,7 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
           prisma,
           ctx.id,
           async (tx) => {
-            await generateDay(tx, ctx, date, 0.12);
+            await generateDay(tx, ctx, date, 0.2);
             await progressDay(tx, ctx, date, now);
           },
           LONG_TX,
@@ -820,7 +820,7 @@ export async function runDemoTick(
       created += await withTenant(
         prisma,
         ctx.id,
-        (tx) => generateDay(tx, ctx, date, d === 0 ? 0.6 : 0.3),
+        (tx) => generateDay(tx, ctx, date, d === 0 ? 0.35 : 0.25),
         LONG_TX,
       );
     }

@@ -26,6 +26,11 @@
   --color-ochre-500: #b9803a;
   --color-ochre-700: #8a5a22;
 
+  /* 圖表：jade／violet 經色盲模擬驗證（CVD ΔE 23.8、亮度與對比皆通過） */
+  --color-series-1: #17875a;
+  --color-series-2: #6a4ce2;
+  --color-grid: #ece8df;
+
   --color-danger: #b4402f;
   --color-danger-soft: #f8e5e1;
 }

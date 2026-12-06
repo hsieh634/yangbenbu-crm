@@ -2,6 +2,7 @@ import type { Permission } from '@yangbenbu/shared';
 import {
   CalendarDays,
   ClipboardList,
+  FileText,
   KanbanSquare,
   KeyRound,
   LineChart,
@@ -28,14 +29,8 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
       { href: '/board', label: '今日看板', icon: KanbanSquare, permission: 'board:read' },
       { href: '/patients', label: '病患', icon: Users, permission: 'patient:read' },
       { href: '/appointments', label: '預約', icon: CalendarDays, permission: 'appointment:read' },
-      {
-        href: '/follow-ups',
-        label: '診後追蹤',
-        icon: ClipboardList,
-        permission: 'follow_up:read',
-        phase: 2,
-      },
-      { href: '/reports', label: '報表', icon: LineChart, permission: 'report:read', phase: 2 },
+      { href: '/follow-ups', label: '診後追蹤', icon: ClipboardList, permission: 'follow_up:read' },
+      { href: '/reports', label: '報表', icon: LineChart, permission: 'report:read' },
     ],
   },
   {
@@ -45,6 +40,12 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
         href: '/settings/clinic',
         label: '診所設定',
         icon: Settings2,
+        permission: 'settings:manage',
+      },
+      {
+        href: '/settings/templates',
+        label: '問卷與方案範本',
+        icon: FileText,
         permission: 'settings:manage',
       },
       { href: '/settings/staff', label: '員工帳號', icon: UserCog, permission: 'staff:manage' },

@@ -419,3 +419,12 @@ describe('報表', () => {
     expect(log?.metadata).toMatchObject({ type: 'packages' });
   });
 });
+
+describe('追蹤負責人清單', () => {
+  it('醫師開立方案時可以取得負責人清單（只有姓名）；櫃檯不行', async () => {
+    const res = await doctor('GET', '/staff/assignees');
+    expect(res.body.map((s: { name: string }) => s.name).sort()).toEqual(['吳佩珊', '林雅文']);
+    expect(Object.keys(res.body[0]).sort()).toEqual(['id', 'name']);
+    expect((await frontDesk('GET', '/staff/assignees')).status).toBe(403);
+  });
+});
