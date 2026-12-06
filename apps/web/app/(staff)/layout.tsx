@@ -3,6 +3,7 @@
 import { X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { DemoBanner } from '@/components/shell/demo-banner';
 import { Sidebar } from '@/components/shell/sidebar';
 import { Topbar } from '@/components/shell/topbar';
 import { Skeleton } from '@/components/ui/feedback';
@@ -55,6 +56,7 @@ export default function StaffLayout({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <DemoBanner />
         <Topbar me={me} onMenu={() => setMenuOpen(true)} />
         <main className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>
