@@ -1,10 +1,10 @@
 # Render Blueprint：公開示範站（單一容器：前端 + API + Worker）
-# 使用方式見 docs/04-部署.md。資料庫使用 Neon（免費方案），連線字串於建立時填入。
+# 使用方式見 docs/04-部署.md。Starter 方案（不休眠）；資料庫使用 Neon（免費方案），連線字串於建立時填入。
 services:
   - type: web
     name: yangbenbu-demo
     runtime: docker
-    plan: free
+    plan: starter
     region: singapore
     dockerfilePath: ./Dockerfile
     dockerContext: .
