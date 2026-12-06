@@ -190,6 +190,14 @@ describe('切換診所', () => {
 });
 
 describe('兩步驟驗證（TOTP）', () => {
+  // 這個測試會替青禾管理者啟用兩步驟驗證；結束後還原，其他測試檔才能用一般方式登入
+  afterAll(async () => {
+    await db.staff.update({
+      where: { email: ACCOUNTS.adminQinghe },
+      data: { totpEnabled: false, totpSecretEnc: null, totpLastUsedStep: null },
+    });
+  });
+
   it('設定 → 啟用 → 登入需驗證碼 → 驗證碼不能重複使用', async () => {
     let cookie = await login(app, ACCOUNTS.adminQinghe);
 
@@ -248,5 +256,32 @@ describe('兩步驟驗證（TOTP）', () => {
     expect(fresh).not.toBe(cookie);
     expect((await me(fresh)).statusCode).toBe(200);
     expect((await me(cookie)).statusCode).toBe(401);
+  });
+});
+
+describe('示範模式', () => {
+  it('登入頁可以得知是否為示範站；示範站不開放啟用兩步驟驗證', async () => {
+    const { resetEnvCache } = await import('../src/config/env');
+    const options = await app.inject({ method: 'GET', url: '/api/v1/auth/options' });
+    expect(options.json()).toEqual({ demoMode: false });
+
+    process.env.DEMO_MODE = 'true';
+    resetEnvCache();
+    try {
+      expect((await app.inject({ method: 'GET', url: '/api/v1/auth/options' })).json()).toEqual({
+        demoMode: true,
+      });
+      const cookie = await login(app, ACCOUNTS.assistant);
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/mfa/setup',
+        headers: { cookie },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().code).toBe('DEMO_RESTRICTED');
+    } finally {
+      process.env.DEMO_MODE = 'false';
+      resetEnvCache();
+    }
   });
 });

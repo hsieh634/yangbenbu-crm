@@ -66,6 +66,59 @@ enum VisitStatus {
   CANCELLED
 }
 
+enum ResponseSource {
+  CLINIC_TABLET
+  STAFF
+  LINE
+}
+
+enum ObservationType {
+  WEIGHT
+  BODY_FAT
+  WAIST
+  BLOOD_PRESSURE
+  HEART_RATE
+  SLEEP_HOURS
+  BLOOD_GLUCOSE
+}
+
+enum ObservationSource {
+  CLINIC
+  PATIENT
+}
+
+enum CarePlanStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  REVOKED
+}
+
+enum FollowUpStatus {
+  OPEN
+  DONE
+  SKIPPED
+}
+
+enum FollowUpSource {
+  CARE_PLAN
+  VISIT
+  PACKAGE
+  MANUAL
+}
+
+enum FollowUpChannel {
+  PHONE
+  LINE
+  IN_PERSON
+}
+
+enum ContactOutcome {
+  REACHED
+  NO_ANSWER
+  LEFT_MESSAGE
+}
+
 enum PackageUsageKind {
   DEDUCT
   REVERSAL
@@ -190,11 +243,15 @@ model Patient {
   /// 軟刪除：病歷至少保存 7 年
   deletedAt             DateTime? @map("deleted_at")
 
-  clinic       Clinic               @relation(fields: [clinicId], references: [id])
+  clinic       Clinic                  @relation(fields: [clinicId], references: [id])
   appointments Appointment[]
   visits       Visit[]
   packages     PatientPackage[]
   dispenses    MedicationDispense[]
+  responses    QuestionnaireResponse[]
+  observations Observation[]
+  carePlans    CarePlan[]
+  followUps    FollowUpTask[]
 
   @@unique([clinicId, chartNo])
   @@unique([clinicId, nationalIdHash])
@@ -519,4 +576,173 @@ model MedicationDispense {
 
   @@index([clinicId, patientId, dispensedOn(sort: Desc)])
   @@map("medication_dispense")
+}
+
+// ════════════════════════════════════════════════════════════════════
+// Phase 2：問卷、健康數據、調理方案、診後追蹤
+// ════════════════════════════════════════════════════════════════════
+
+/// 問卷範本。definition 為題目與計分規則（JSON，格式見 packages/shared/src/questionnaires.ts）。
+/// 每次修改版本號 +1；作答時保存當下的範本內容，之後修改範本不影響過去的結果。
+model QuestionnaireTemplate {
+  clinicId    String   @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id          String   @id @default(uuid(7)) @db.Uuid
+  code        String
+  name        String
+  description String?
+  version     Int      @default(1)
+  definition  Json
+  isBuiltIn   Boolean  @default(false) @map("is_built_in")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  responses QuestionnaireResponse[]
+
+  @@unique([clinicId, code])
+  @@map("questionnaire_template")
+}
+
+/// 問卷作答。答案加密儲存；計分結果（各面向分數）另存明文 JSON 供圖表與報表使用。
+model QuestionnaireResponse {
+  clinicId           String         @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  patientId          String         @map("patient_id") @db.Uuid
+  templateId         String         @map("template_id") @db.Uuid
+  templateVersion    Int            @map("template_version")
+  /// 作答當下的範本內容
+  definitionSnapshot Json           @map("definition_snapshot")
+  /// 答案（AES-256-GCM 加密的 JSON）
+  answersEnc         String         @map("answers_enc")
+  /// 計分結果：{ method, dimensions: [{ key, label, score, verdict }], summary }
+  result             Json
+  summary            String?
+  source             ResponseSource
+  visitId            String?        @map("visit_id") @db.Uuid
+  filledById         String?        @map("filled_by_id") @db.Uuid
+  submittedAt        DateTime       @default(now()) @map("submitted_at")
+
+  patient  Patient               @relation(fields: [patientId], references: [id])
+  template QuestionnaireTemplate @relation(fields: [templateId], references: [id])
+
+  @@index([clinicId, patientId, submittedAt(sort: Desc)])
+  @@map("questionnaire_response")
+}
+
+/// 健康數據（體重、血壓、睡眠……）。代碼對應 LOINC，Phase 4 匯出 FHIR Observation。
+model Observation {
+  clinicId     String            @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id           String            @id @default(uuid(7)) @db.Uuid
+  patientId    String            @map("patient_id") @db.Uuid
+  type         ObservationType
+  value        Decimal           @db.Decimal(7, 2)
+  /// 血壓的舒張壓
+  value2       Decimal?          @db.Decimal(7, 2)
+  observedAt   DateTime          @map("observed_at")
+  source       ObservationSource @default(CLINIC)
+  note         String?
+  recordedById String?           @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at")
+  deletedAt    DateTime?         @map("deleted_at")
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([clinicId, patientId, type, observedAt])
+  @@map("observation")
+}
+
+/// 調理方案範本（例如「失眠調理 8 週」）
+model CarePlanTemplate {
+  clinicId      String   @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id            String   @id @default(uuid(7)) @db.Uuid
+  name          String
+  durationWeeks Int      @map("duration_weeks")
+  description   String?
+  /// 方案內容（JSON，格式見 packages/shared/src/care-plans.ts）。範本不含個資，不加密。
+  content       Json
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([clinicId, name])
+  @@map("care_plan_template")
+}
+
+/// 病患的調理方案。內容（目標、療程建議、飲食宜忌、生活建議、追蹤節點）加密儲存。
+model CarePlan {
+  clinicId       String         @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id             String         @id @default(uuid(7)) @db.Uuid
+  patientId      String         @map("patient_id") @db.Uuid
+  templateId     String?        @map("template_id") @db.Uuid
+  title          String
+  status         CarePlanStatus @default(DRAFT)
+  startDate      DateTime       @map("start_date") @db.Date
+  endDate        DateTime       @map("end_date") @db.Date
+  contentEnc     String         @map("content_enc")
+  /// 每次就診完成後第幾天產生關懷任務（從內容抽出，就診完成時不必解密即可判斷）
+  afterVisitDays Int?           @map("after_visit_days")
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+  createdById    String?        @map("created_by_id") @db.Uuid
+  updatedById    String?        @map("updated_by_id") @db.Uuid
+  activatedAt    DateTime?      @map("activated_at")
+  closedAt       DateTime?      @map("closed_at")
+  closeReason    String?        @map("close_reason")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  patient Patient        @relation(fields: [patientId], references: [id])
+  tasks   FollowUpTask[]
+
+  @@index([clinicId, patientId])
+  @@index([clinicId, status])
+  @@map("care_plan")
+}
+
+/// 追蹤任務。來源：調理方案的追蹤節點、就診完成後的關懷、療程即將到期、手動建立。
+model FollowUpTask {
+  clinicId      String          @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id            String          @id @default(uuid(7)) @db.Uuid
+  patientId     String          @map("patient_id") @db.Uuid
+  carePlanId    String?         @map("care_plan_id") @db.Uuid
+  visitId       String?         @map("visit_id") @db.Uuid
+  packageId     String?         @map("package_id") @db.Uuid
+  title         String
+  dueDate       DateTime        @map("due_date") @db.Date
+  status        FollowUpStatus  @default(OPEN)
+  channel       FollowUpChannel @default(PHONE)
+  source        FollowUpSource
+  assigneeId    String?         @map("assignee_id") @db.Uuid
+  createdById   String?         @map("created_by_id") @db.Uuid
+  completedAt   DateTime?       @map("completed_at")
+  completedById String?         @map("completed_by_id") @db.Uuid
+  skipReason    String?         @map("skip_reason")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  patient  Patient       @relation(fields: [patientId], references: [id])
+  carePlan CarePlan?     @relation(fields: [carePlanId], references: [id])
+  contacts CareContact[]
+
+  @@index([clinicId, status, dueDate])
+  @@index([clinicId, assigneeId, status, dueDate])
+  @@index([clinicId, patientId])
+  @@map("follow_up_task")
+}
+
+/// 關懷紀錄（電話、LINE、回診時）。內容含病患回饋，加密儲存。
+model CareContact {
+  clinicId    String          @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id          String          @id @default(uuid(7)) @db.Uuid
+  taskId      String?         @map("task_id") @db.Uuid
+  patientId   String          @map("patient_id") @db.Uuid
+  channel     FollowUpChannel
+  outcome     ContactOutcome
+  noteEnc     String?         @map("note_enc")
+  staffId     String?         @map("staff_id") @db.Uuid
+  contactedAt DateTime        @default(now()) @map("contacted_at")
+
+  task FollowUpTask? @relation(fields: [taskId], references: [id])
+
+  @@index([clinicId, patientId, contactedAt(sort: Desc)])
+  @@map("care_contact")
 }

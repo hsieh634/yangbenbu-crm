@@ -25,7 +25,9 @@ import {
   CONSENT_VERSION,
   DEFAULT_TIMEZONE,
 } from '@yangbenbu/shared';
+import { ensureHealthCatalog, seedHealthHistory, settleDemoTasks } from './demo-health';
 import { encryptField, hashField } from './field-crypto';
+import { createAfterVisitTask, createPackageReminders } from './follow-ups';
 import { hashPassword } from './password';
 import { withTenant, type TenantTx } from './tenant';
 
@@ -354,6 +356,7 @@ async function ensureCatalog(
       })),
     });
   }
+  await ensureHealthCatalog(tx, clinicId);
   if ((await tx.doctorSchedule.count()) === 0) {
     const rooms = new Map((await tx.room.findMany()).map((r) => [r.name, r.id]));
     for (const [email, def] of Object.entries(SCHEDULES[slug] ?? {})) {
@@ -577,7 +580,7 @@ async function progressAppointment(tx: TenantTx, ctx: ClinicCtx, appt: DemoAppoi
       });
     }
     current = next;
-    await tx.visit.update({
+    const updated = await tx.visit.update({
       where: { id: visit.id },
       data: {
         status: current,
@@ -585,6 +588,8 @@ async function progressAppointment(tx: TenantTx, ctx: ClinicCtx, appt: DemoAppoi
         completedAt: current === 'COMPLETED' ? when : undefined,
       },
     });
+    // 與 API 相同的規則：有執行中調理方案的病患，就診完成後建立關懷任務
+    if (current === 'COMPLETED') await createAfterVisitTask(tx, updated, null);
   }
 }
 
@@ -742,6 +747,25 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
       LONG_TX,
     );
 
+    // 問卷、健康數據、調理方案（先於歷史就診建立，歷史就診完成時才會產生「就診後關懷」任務）
+    await withTenant(
+      prisma,
+      ctx.id,
+      (tx) =>
+        seedHealthHistory(
+          tx,
+          {
+            tz: ctx.tz,
+            healthManagerId: ctx.staffByRole.HEALTH_MANAGER ?? null,
+            doctorId: ctx.staffByRole.DOCTOR ?? null,
+            frontDeskId: ctx.staffByRole.FRONT_DESK ?? null,
+          },
+          today,
+          mulberry32(hashString(`${c.slug}:health`)),
+        ),
+      LONG_TX,
+    );
+
     // 歷史就診：過去 N 天，以較低的預約率產生後直接推進到完成
     const historyDays = opts.historyDays ?? 45;
     const hasHistory = await withTenant(prisma, ctx.id, (tx) =>
@@ -809,6 +833,21 @@ export async function runDemoTick(
         LONG_TX,
       );
     }
+    // 追蹤任務：療程到期提醒（與 Worker 正式工作相同的規則），並讓過期的示範任務看起來有人處理
+    await withTenant(
+      prisma,
+      ctx.id,
+      async (tx) => {
+        await createPackageReminders(tx, today);
+        await settleDemoTasks(
+          tx,
+          today,
+          ctx.staffByRole.HEALTH_MANAGER ?? null,
+          mulberry32(hashString(`${c.slug}:${today}:tasks`)),
+        );
+      },
+      LONG_TX,
+    );
   }
   return { created };
 }

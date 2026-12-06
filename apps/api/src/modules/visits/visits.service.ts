@@ -4,7 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { decryptField, encryptField, type TenantTx, type VisitStatus } from '@yangbenbu/db';
+import {
+  createAfterVisitTask,
+  decryptField,
+  encryptField,
+  type TenantTx,
+  type VisitStatus,
+} from '@yangbenbu/db';
 import {
   canTransition,
   VISIT_STATUS_LABELS,
@@ -510,11 +516,14 @@ export class VisitsService {
           },
         },
       });
+      // 就診完成：若病患有執行中的調理方案，建立「就診後 N 天關懷」任務（同一個交易）
+      const followUpTaskId =
+        input.to === 'COMPLETED' ? await createAfterVisitTask(tx, v, auth.staffId) : null;
       await this.audit.log(tx, auth, meta, 'visit.transition', {
         resourceType: 'Visit',
         resourceId: id,
         patientId: v.patientId,
-        metadata: { from: v.status, to: input.to },
+        metadata: { from: v.status, to: input.to, followUpTaskId },
       });
       return { id, status: input.to };
     });

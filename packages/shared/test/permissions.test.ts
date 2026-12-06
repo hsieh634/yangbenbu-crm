@@ -46,3 +46,26 @@ describe('Phase 1 欄位權限', () => {
     expect(hasPermission('FRONT_DESK', 'visit:read')).toBe(false);
   });
 });
+
+describe('Phase 2 權限', () => {
+  it('調理方案只有醫師能開立；健管師只能改生活建議；管理者只能看', () => {
+    expect(ROLES.filter((r) => hasPermission(r, 'care_plan:write'))).toEqual(['DOCTOR']);
+    expect(ROLES.filter((r) => hasPermission(r, 'care_plan:write_lifestyle')).sort()).toEqual([
+      'DOCTOR',
+      'HEALTH_MANAGER',
+    ]);
+    expect(hasPermission('ADMIN', 'care_plan:read')).toBe(true);
+  });
+
+  it('櫃檯可以發放問卷，但看不到問卷結果', () => {
+    expect(hasPermission('FRONT_DESK', 'questionnaire:assign')).toBe(true);
+    expect(hasPermission('FRONT_DESK', 'health:read')).toBe(false);
+  });
+
+  it('追蹤任務由健管師與管理者處理', () => {
+    expect(ROLES.filter((r) => hasPermission(r, 'follow_up:write')).sort()).toEqual([
+      'ADMIN',
+      'HEALTH_MANAGER',
+    ]);
+  });
+});

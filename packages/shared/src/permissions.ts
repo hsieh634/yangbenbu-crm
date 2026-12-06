@@ -19,6 +19,7 @@ export const PERMISSIONS = {
   'visit:read': '檢視就診紀錄',
   'visit:write_clinical': '填寫醫師欄位',
   'visit:write_services': '登記本次服務項目（有療程時自動扣堂）',
+  'questionnaire:assign': '發放問卷（現場平板填寫）',
   'health:read': '檢視問卷與健康數據',
   'health:write': '管理問卷與健康數據',
   'care_plan:read': '檢視調理方案',
@@ -41,7 +42,14 @@ export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  ADMIN: ALL_PERMISSIONS.filter((p) => p !== 'visit:write_clinical' && p !== 'care_plan:write'),
+  // 管理者：營運與設定全權，但醫療判斷相關的寫入（醫師欄位、調理方案、問卷結果與健康數據）只能檢視
+  ADMIN: ALL_PERMISSIONS.filter(
+    (p) =>
+      p !== 'visit:write_clinical' &&
+      p !== 'care_plan:write' &&
+      p !== 'care_plan:write_lifestyle' &&
+      p !== 'health:write',
+  ),
   DOCTOR: [
     'board:read',
     'board:update',
@@ -55,6 +63,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'visit:read',
     'visit:write_clinical',
     'visit:write_services',
+    'questionnaire:assign',
     'health:read',
     'health:write',
     'care_plan:read',
@@ -82,6 +91,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'package:manage',
     'medication:read',
     'medication:write',
+    'questionnaire:assign',
   ],
   CLINICAL_ASSISTANT: [
     'board:read',
@@ -95,6 +105,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'care_plan:read',
     'package:read',
     'package:deduct',
+    'questionnaire:assign',
   ],
   HEALTH_MANAGER: [
     'board:read',
@@ -102,6 +113,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'patient:read_medical',
     'appointment:read',
     'visit:read',
+    'questionnaire:assign',
     'health:read',
     'health:write',
     'care_plan:read',

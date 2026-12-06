@@ -10,7 +10,12 @@ import { env } from './config/env';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthController } from './modules/health/health.controller';
+import { CarePlansModule } from './modules/care-plans/care-plans.module';
 import { ClinicModule } from './modules/clinic/clinic.module';
+import { FollowUpsModule } from './modules/follow-ups/follow-ups.module';
+import { ObservationsModule } from './modules/observations/observations.module';
+import { QuestionnairesModule } from './modules/questionnaires/questionnaires.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { MedicationsModule } from './modules/medications/medications.module';
 import { PackagesModule } from './modules/packages/packages.module';
 import { PatientsModule } from './modules/patients/patients.module';
@@ -53,6 +58,11 @@ import { VisitsModule } from './modules/visits/visits.module';
     SchedulingModule,
     VisitsModule,
     MedicationsModule,
+    QuestionnairesModule,
+    ObservationsModule,
+    CarePlansModule,
+    FollowUpsModule,
+    ReportsModule,
     StaffModule,
   ],
   controllers: [HealthController],

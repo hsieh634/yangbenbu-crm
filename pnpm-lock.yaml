@@ -172,6 +172,9 @@ importers:
       '@yangbenbu/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@yangbenbu/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       pg-boss:
         specifier: ~10.4.2
         version: 10.4.2

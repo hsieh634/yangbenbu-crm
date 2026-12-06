@@ -9,3 +9,5 @@ process.env.DATABASE_URL = inject('databaseUrl');
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
 process.env.WEB_ORIGIN = 'http://localhost:3100';
+// 本機 .env 可能開著示範模式；測試以正式環境的行為為準，示範模式另有專門測試
+process.env.DEMO_MODE = 'false';

@@ -10,3 +10,8 @@ export * from './scheduling';
 export * from './visits';
 export * from './packages';
 export * from './medications';
+export * from './questionnaires';
+export * from './observations';
+export * from './care-plans';
+export * from './follow-ups';
+export * from './reports';

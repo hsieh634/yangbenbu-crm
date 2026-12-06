@@ -1,6 +1,13 @@
 import type { TenantTx } from '@yangbenbu/db';
 
-const LOCKABLE = ['appointment', 'visit', 'patient_package', 'patient'] as const;
+const LOCKABLE = [
+  'appointment',
+  'visit',
+  'patient_package',
+  'patient',
+  'care_plan',
+  'follow_up_task',
+] as const;
 type Lockable = (typeof LOCKABLE)[number];
 
 /**
