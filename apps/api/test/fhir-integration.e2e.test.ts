@@ -1,7 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { withTenant } from '@yangbenbu/db';
+import { cleanupDemoVisitorData, withTenant } from '@yangbenbu/db';
 import { CONSTITUTION_QUESTIONNAIRE, type Answers } from '@yangbenbu/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { resetEnvCache } from '../src/config/env';
 import { ACCOUNTS, as, clinicIdBySlug, db, login, startApp, type Caller } from './helpers';
 
 let app: NestFastifyApplication;
@@ -447,5 +448,96 @@ describe('HIS 病患名單匯入', () => {
     expect((await frontDesk('POST', '/imports/patients/preview', { csv: header })).status).toBe(
       403,
     );
+  });
+});
+
+describe('匯入：已刪除病患', () => {
+  it('身分證字號屬於已刪除的病患：該列標示錯誤，其他列照常匯入', async () => {
+    const header = '病歷號,姓名,性別,出生日期,手機,身分證字號';
+    // 先建一位再刪除
+    const created = await admin('POST', '/imports/patients', {
+      csv: [header, 'H90501,將刪除,男,1980-01-01,0912000501,C123456781'].join('\n'),
+    });
+    expect(created.body.created).toBe(1);
+    const p = await withTenant(db, yangbenId, (tx) =>
+      tx.patient.findFirstOrThrow({ where: { chartNo: 'H90501' } }),
+    );
+    expect((await admin('DELETE', `/patients/${p.id}`)).status).toBe(204);
+
+    const res = await admin('POST', '/imports/patients', {
+      csv: [
+        header,
+        'H90502,同一人,男,1980-01-01,0912000501,C123456781',
+        'H90503,別人,女,1981-01-01,0912000503,',
+      ].join('\n'),
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ created: 1, updated: 0, skipped: 0, failed: 1 });
+  });
+});
+
+describe('公開示範站', () => {
+  beforeAll(() => {
+    process.env.DEMO_MODE = 'true';
+    resetEnvCache();
+  });
+  afterAll(() => {
+    process.env.DEMO_MODE = 'false';
+    resetEnvCache();
+  });
+
+  it('每次最多匯入 100 筆', async () => {
+    const header = '姓名,性別,出生日期,手機';
+    const rows = Array.from(
+      { length: 101 },
+      (_, i) => `示範${i},男,1980-01-01,09120${String(i).padStart(5, '0')}`,
+    );
+    const preview = await admin('POST', '/imports/patients/preview', {
+      csv: [header, ...rows].join('\n'),
+    });
+    expect(preview.body.tooManyRows).toBe(true);
+    expect(preview.body.maxRows).toBe(100);
+    const run = await admin('POST', '/imports/patients', { csv: [header, ...rows].join('\n') });
+    expect(run.status).toBe(400);
+    expect(run.body.code).toBe('IMPORT_TOO_MANY_ROWS');
+  });
+
+  it('金鑰滿額時自動撤銷最舊的一把，不會擋住下一位試用者', async () => {
+    const created: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await admin('POST', '/integration/api-keys', { name: `試用 ${i}` });
+      expect(res.status).toBe(201);
+      created.push(res.body.id);
+    }
+    const active = await db.apiKey.count({ where: { clinicId: yangbenId, revokedAt: null } });
+    expect(active).toBe(10);
+    const first = await db.apiKey.findUniqueOrThrow({ where: { id: created[0]! } });
+    expect(first.revokedAt).not.toBeNull();
+  });
+
+  it('試用者資料保留 24 小時：撤銷金鑰、刪除匯入的病患並釋出病歷號與身分證字號', async () => {
+    const header = '病歷號,姓名,性別,出生日期,手機,身分證字號';
+    const csv = [header, 'H90601,試用匯入,女,1985-05-05,0912000601,D223456784'].join('\n');
+    expect((await admin('POST', '/imports/patients', { csv })).body.created).toBe(1);
+
+    // 還沒滿 24 小時：不清理
+    const now = new Date();
+    const early = await cleanupDemoVisitorData(db, yangbenId, now);
+    expect(early.removedPatients).toBe(0);
+
+    const later = new Date(now.getTime() + 25 * 3_600_000);
+    const result = await cleanupDemoVisitorData(db, yangbenId, later);
+    expect(result.removedPatients).toBeGreaterThanOrEqual(1);
+    expect(result.revokedKeys).toBeGreaterThanOrEqual(1);
+    expect(await db.apiKey.count({ where: { clinicId: yangbenId, revokedAt: null } })).toBe(0);
+
+    // 下一位試用者匯入同一份檔案：重新建立，而不是撞到已刪除的資料
+    const again = await admin('POST', '/imports/patients', { csv });
+    expect(again.body).toEqual({ created: 1, updated: 0, skipped: 0, failed: 0 });
+    // 示範種子資料（非匯入）不受影響
+    const seeded = await withTenant(db, yangbenId, (tx) =>
+      tx.patient.count({ where: { chartNo: 'P00001', deletedAt: null } }),
+    );
+    expect(seeded).toBe(1);
   });
 });

@@ -1,6 +1,8 @@
 'use client';
 
 import { ROLE_LABELS, type Role } from '@yangbenbu/shared';
+import { BookOpenCheck } from 'lucide-react';
+import Link from 'next/link';
 
 const DEMO_ACCOUNTS: { email: string; name: string; role: Role; note: string }[] = [
   {
@@ -62,6 +64,13 @@ export function DemoAccounts({ onPick }: { onPick: (email: string) => void }) {
           </li>
         ))}
       </ul>
+      <Link
+        href="/guide"
+        className="mt-3 flex items-center justify-center gap-1.5 rounded-lg border border-jade-200 bg-surface px-3 py-2 text-sm font-medium text-jade-700 hover:bg-jade-50"
+      >
+        <BookOpenCheck className="size-4" />
+        第一次使用？看試用指南（約 40 分鐘）
+      </Link>
     </div>
   );
 }

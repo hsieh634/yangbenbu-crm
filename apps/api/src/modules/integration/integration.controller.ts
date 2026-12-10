@@ -23,6 +23,7 @@ import type { AuthContext, RequestMeta } from '../../common/auth-context';
 import { CurrentAuth, ReqMeta, RequirePermissions } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma.service';
 import { UuidPipe } from '../../common/uuid.pipe';
+import { env } from '../../config/env';
 import { ZodPipe } from '../../common/zod-validation.pipe';
 import { AuditService } from '../audit/audit.service';
 import { ApiKeyService } from '../auth/api-key.service';
@@ -70,10 +71,18 @@ export class IntegrationController {
     @ReqMeta() meta: RequestMeta,
     @Body(new ZodPipe(apiKeyCreateSchema)) body: z.output<typeof apiKeyCreateSchema>,
   ): Promise<ApiKeyCreated> {
-    const active = await this.prisma.apiKey.count({
+    const active = await this.prisma.apiKey.findMany({
       where: { clinicId: auth.clinicId, revokedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
     });
-    if (active >= MAX_ACTIVE_KEYS)
+    // 示範站所有試用者共用：滿額時自動撤銷最舊的一把，不讓前面的試用者擋住後面的人
+    if (active.length >= MAX_ACTIVE_KEYS && env().DEMO_MODE) {
+      await this.prisma.apiKey.update({
+        where: { id: active[0]!.id },
+        data: { revokedAt: new Date() },
+      });
+    } else if (active.length >= MAX_ACTIVE_KEYS)
       throw new ConflictException({
         code: 'TOO_MANY_API_KEYS',
         message: `有效金鑰最多 ${MAX_ACTIVE_KEYS} 把，請先撤銷不用的金鑰`,

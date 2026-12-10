@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DEMO_VISITOR_DATA_TTL_HOURS,
   IMPORT_LIMITS,
   type ApiKeyCreated,
   type ApiKeyItem,
@@ -436,7 +437,7 @@ function ImportCard() {
             {p.headers.join('、')}
           </Alert>
         )}
-        {p && p.tooManyRows && <Alert>每次最多匯入 {IMPORT_LIMITS.maxRows} 筆，請分批匯入。</Alert>}
+        {p && p.tooManyRows && <Alert>每次最多匯入 {p.maxRows} 筆，請分批匯入。</Alert>}
         {p && p.missingColumns.length === 0 && !p.tooManyRows && (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5 text-xs">
@@ -523,6 +524,11 @@ function ImportCard() {
 
 export default function IntegrationPage() {
   const can = useCan();
+  const options = useQuery({
+    queryKey: ['auth', 'options'],
+    queryFn: () => api<{ demoMode: boolean }>('/auth/options'),
+    staleTime: Infinity,
+  });
   return (
     <RequirePermission permission="integration:manage">
       <PageHeader
@@ -530,6 +536,13 @@ export default function IntegrationPage() {
         description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單匯入。"
       />
       <div className="space-y-6">
+        {options.data?.demoMode && (
+          <Alert className="bg-ochre-100 text-ochre-700">
+            示範站：所有試用者共用資料。您建立的 API 金鑰與匯入的病患保留{' '}
+            {DEMO_VISITOR_DATA_TTL_HOURS} 小時後自動清除，每次最多匯入 {IMPORT_LIMITS.demoMaxRows}{' '}
+            筆。
+          </Alert>
+        )}
         <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
           <FhirCard />
           <ApiKeysCard />

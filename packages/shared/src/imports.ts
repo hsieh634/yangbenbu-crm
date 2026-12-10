@@ -7,7 +7,14 @@ import { normalizeTaiwanId } from './taiwan-id';
  * 多數 HIS 都能匯出 CSV／Excel，但欄位名稱、日期格式（民國或西元）各家不同，
  * 這裡負責把常見寫法轉成統一格式；比對既有病患、寫入資料庫在 API 端進行。
  */
-export const IMPORT_LIMITS = { maxRows: 2000, maxChars: 1_000_000 } as const;
+export const IMPORT_LIMITS = {
+  maxRows: 2000,
+  /** 公開示範站：所有試用者共用資料，每次最多匯入 100 筆 */
+  demoMaxRows: 100,
+  maxChars: 1_000_000,
+} as const;
+/** 示範站：試用者匯入的病患與建立的 API 金鑰保留 24 小時 */
+export const DEMO_VISITOR_DATA_TTL_HOURS = 24;
 
 export const patientImportRequestSchema = z.object({
   csv: z
@@ -211,12 +218,15 @@ export interface ParsedImport {
 }
 
 /** 把 CSV 轉成病患資料並逐列驗證（同一份檔案內重複的病歷號／身分證也會標示） */
-export function parsePatientImport(text: string): ParsedImport {
+export function parsePatientImport(
+  text: string,
+  maxRows: number = IMPORT_LIMITS.maxRows,
+): ParsedImport {
   const [headerRow = [], ...body] = parseCsv(text);
   const headers = headerRow.map((h) => h.trim());
   const { mapping, unmapped } = mapImportHeaders(headers);
   const missingColumns = REQUIRED_IMPORT_COLUMNS.filter((c) => mapping[c] === undefined);
-  if (missingColumns.length > 0 || body.length > IMPORT_LIMITS.maxRows) {
+  if (missingColumns.length > 0 || body.length > maxRows) {
     return { mapping, headers, unmapped, missingColumns, rows: [] };
   }
   const seenChart = new Map<string, number>();
@@ -298,6 +308,8 @@ export interface PatientImportPreview {
   unmapped: string[];
   missingColumns: { column: ImportColumn; label: string }[];
   tooManyRows: boolean;
+  /** 本次可匯入的上限（示範站較少） */
+  maxRows: number;
   totals: Record<ImportRowAction, number>;
   rows: {
     line: number;

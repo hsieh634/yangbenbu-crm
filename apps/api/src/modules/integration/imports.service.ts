@@ -12,6 +12,7 @@ import {
 } from '@yangbenbu/shared';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
 import { advisoryLock } from '../../common/locks';
+import { env } from '../../config/env';
 import { PrismaService } from '../../common/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -48,13 +49,17 @@ export class ImportsService {
     private readonly audit: AuditService,
   ) {}
 
+  private maxRows(): number {
+    return env().DEMO_MODE ? IMPORT_LIMITS.demoMaxRows : IMPORT_LIMITS.maxRows;
+  }
+
   async preview(
     auth: AuthContext,
     csv: string,
     updateExisting: boolean,
   ): Promise<PatientImportPreview> {
-    const parsed = parsePatientImport(csv);
-    const tooManyRows = this.countBodyRows(parsed, csv) > IMPORT_LIMITS.maxRows;
+    const parsed = parsePatientImport(csv, this.maxRows());
+    const tooManyRows = this.countBodyRows(parsed, csv) > this.maxRows();
     const planned =
       parsed.missingColumns.length > 0 || tooManyRows
         ? []
@@ -70,16 +75,18 @@ export class ImportsService {
     csv: string,
     updateExisting: boolean,
   ): Promise<PatientImportResult> {
-    const parsed = parsePatientImport(csv);
+    const parsed = parsePatientImport(csv, this.maxRows());
     if (parsed.missingColumns.length > 0)
       throw new BadRequestException({
         code: 'IMPORT_MISSING_COLUMNS',
         message: `缺少必要欄位：${parsed.missingColumns.map((c) => IMPORT_COLUMNS[c].label).join('、')}`,
       });
-    if (this.countBodyRows(parsed, csv) > IMPORT_LIMITS.maxRows)
+    if (this.countBodyRows(parsed, csv) > this.maxRows())
       throw new BadRequestException({
         code: 'IMPORT_TOO_MANY_ROWS',
-        message: `每次最多匯入 ${IMPORT_LIMITS.maxRows} 筆，請分批匯入`,
+        message: env().DEMO_MODE
+          ? `示範站每次最多匯入 ${this.maxRows()} 筆`
+          : `每次最多匯入 ${this.maxRows()} 筆，請分批匯入`,
       });
 
     return this.prisma.tenant(auth.clinicId, async (tx) => {
@@ -161,20 +168,15 @@ export class ImportsService {
     const hashes = valid
       .map((r) => (r.input!.nationalId ? hashField(r.input!.nationalId) : null))
       .filter((v): v is string => !!v);
-    const existing = await tx.patient.findMany({
-      where: {
-        deletedAt: null,
-        OR: [{ chartNo: { in: chartNos } }, { nationalIdHash: { in: hashes } }],
-      },
+    const found = await tx.patient.findMany({
+      where: { OR: [{ chartNo: { in: chartNos } }, { nationalIdHash: { in: hashes } }] },
     });
-    // 已刪除病患的病歷號仍不可重用
-    const takenChartNos = new Set(
-      (
-        await tx.patient.findMany({
-          where: { chartNo: { in: chartNos } },
-          select: { chartNo: true },
-        })
-      ).map((p) => p.chartNo),
+    const existing = found.filter((p) => !p.deletedAt);
+    // 已刪除病患的病歷號與身分證字號仍佔用唯一索引，不可重用
+    const deleted = found.filter((p) => p.deletedAt);
+    const takenChartNos = new Set(found.map((p) => p.chartNo));
+    const deletedHashes = new Set(
+      deleted.map((p) => p.nationalIdHash).filter((v): v is string => !!v),
     );
     const byChart = new Map(existing.map((p) => [p.chartNo, p]));
     const byHash = new Map(
@@ -224,6 +226,16 @@ export class ImportsService {
         };
       }
       const match = chartMatch ?? idMatch ?? null;
+      if (!match && d.nationalId && deletedHashes.has(hashField(d.nationalId))) {
+        return {
+          row,
+          action: 'error',
+          match: null,
+          chartNo: null,
+          messages: ['此身分證字號屬於已刪除的病患，請先確認是否為同一人'],
+          changes: {},
+        };
+      }
       if (!match && d.chartNo && takenChartNos.has(d.chartNo)) {
         return {
           row,
@@ -305,6 +317,7 @@ export class ImportsService {
         label: IMPORT_COLUMNS[column].label,
       })),
       tooManyRows,
+      maxRows: this.maxRows(),
       totals,
       rows: planned.map((p) => ({
         line: p.row.line,

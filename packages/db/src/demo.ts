@@ -25,6 +25,7 @@ import {
   CONSENT_VERSION,
   demoBoundLineUserId,
   DEFAULT_TIMEZONE,
+  DEMO_VISITOR_DATA_TTL_HOURS,
 } from '@yangbenbu/shared';
 import {
   ensureDemoLine,
@@ -829,6 +830,53 @@ async function progressDay(tx: TenantTx, ctx: ClinicCtx, date: string, now: Date
  * 示範模式的定期工作：補上今天起 7 天的示範預約，並依現在時間推進今天（與先前遺留）的示範預約。
  * 可重複執行（已產生的日期不會重複產生、已完成的就診不會再動）。
  */
+/**
+ * 公開示範站的試用者資料保留 24 小時：撤銷試用者建立的 API 金鑰，
+ * 刪除 HIS 匯入的病患（病歷號與身分證字號一併釋出，下一位試用者可以再匯入同一份範例檔）。
+ */
+export async function cleanupDemoVisitorData(
+  prisma: PrismaClient,
+  clinicId: string,
+  now: Date,
+): Promise<{ revokedKeys: number; removedPatients: number }> {
+  const before = new Date(now.getTime() - DEMO_VISITOR_DATA_TTL_HOURS * 3_600_000);
+  const { count: revokedKeys } = await prisma.apiKey.updateMany({
+    where: { clinicId, revokedAt: null, createdAt: { lt: before } },
+    data: { revokedAt: now },
+  });
+  const removedPatients = await withTenant(prisma, clinicId, async (tx) => {
+    const rows = await tx.patient.findMany({
+      where: { source: 'HIS 匯入', deletedAt: null, createdAt: { lt: before } },
+      select: { id: true },
+    });
+    for (const p of rows) {
+      await tx.patient.update({
+        where: { id: p.id },
+        data: {
+          deletedAt: now,
+          chartNo: `DEL-${p.id.slice(-12)}`,
+          nationalIdEnc: null,
+          nationalIdHash: null,
+          nationalIdLast4: null,
+        },
+      });
+    }
+    // 與一般刪除病患相同：取消尚未到來的預約
+    if (rows.length > 0) {
+      await tx.appointment.updateMany({
+        where: {
+          patientId: { in: rows.map((r) => r.id) },
+          status: { in: ['BOOKED', 'CONFIRMED'] },
+          startAt: { gt: now },
+        },
+        data: { status: 'CANCELLED', cancelReason: '病患資料已刪除', cancelledAt: now },
+      });
+    }
+    return rows.length;
+  });
+  return { revokedKeys, removedPatients };
+}
+
 export async function runDemoTick(
   prisma: PrismaClient,
   now = new Date(),
@@ -857,6 +905,7 @@ export async function runDemoTick(
         LONG_TX,
       );
     }
+    await cleanupDemoVisitorData(prisma, ctx.id, now);
     // 追蹤任務：療程到期提醒（與 Worker 正式工作相同的規則），並讓過期的示範任務看起來有人處理
     await withTenant(
       prisma,
