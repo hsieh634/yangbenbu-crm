@@ -12,7 +12,9 @@ import { AuthModule } from './modules/auth/auth.module';
 import { HealthController } from './modules/health/health.controller';
 import { CarePlansModule } from './modules/care-plans/care-plans.module';
 import { ClinicModule } from './modules/clinic/clinic.module';
+import { FhirModule } from './modules/fhir/fhir.module';
 import { FollowUpsModule } from './modules/follow-ups/follow-ups.module';
+import { IntegrationModule } from './modules/integration/integration.module';
 import { LineModule } from './modules/line/line.module';
 import { MeModule } from './modules/me/me.module';
 import { ObservationsModule } from './modules/observations/observations.module';
@@ -69,6 +71,8 @@ import { VisitsModule } from './modules/visits/visits.module';
     PatientAuthModule,
     MeModule,
     LineModule,
+    FhirModule,
+    IntegrationModule,
     StaffModule,
   ],
   controllers: [HealthController],

@@ -12,6 +12,7 @@ export const IS_PUBLIC = 'yb:public';
 export const ALLOW_MFA_PENDING = 'yb:allow-mfa-pending';
 export const ALLOW_MFA_ENROLLMENT = 'yb:allow-mfa-enrollment';
 export const REQUIRED_PERMISSIONS = 'yb:permissions';
+export const ALLOW_API_KEY = 'yb:allow-api-key';
 
 /** 不需要登入 */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -21,6 +22,9 @@ export const AllowMfaPending = () => SetMetadata(ALLOW_MFA_PENDING, true);
 
 /** REQUIRE_MFA=true 但尚未設定兩步驟驗證時仍可呼叫（設定流程本身） */
 export const AllowMfaEnrollment = () => SetMetadata(ALLOW_MFA_ENROLLMENT, true);
+
+/** 也接受介接 API 金鑰（Authorization: Bearer ybk_...），權限固定為唯讀 */
+export const AllowApiKey = () => SetMetadata(ALLOW_API_KEY, true);
 
 /** 需要具備所有列出的權限 */
 export const RequirePermissions = (...permissions: Permission[]) =>

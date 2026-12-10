@@ -15,7 +15,7 @@ import {
   type PatientVisitItem,
   type Role,
 } from '@yangbenbu/shared';
-import { AlertTriangle, ArrowLeft, Eye, EyeOff, Lock, Pencil } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Download, Eye, EyeOff, Lock, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -366,6 +366,9 @@ function AuditTrail({ patientId }: { patientId: string }) {
                 {formatDateTime(e.createdAt)}
               </Td>
               <Td>
+                {e.apiKeyName && (
+                  <span className="mr-1 text-xs text-ink-muted">API 金鑰：{e.apiKeyName}・</span>
+                )}
                 {e.actor?.name ?? (e.byPatient ? '病患本人（LINE）' : '系統')}
                 {e.actorRole && (
                   <span className="ml-1 text-xs text-ink-muted">
@@ -451,11 +454,23 @@ function Detail() {
             </Badge>
           ))}
         </div>
-        {can('patient:write') && (
-          <Button variant="secondary" onClick={() => router.push(`/patients/${p.id}/edit`)}>
-            <Pencil /> 編輯
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {can('data:export') && (
+            // 病患要求取得自己的資料（個資法的查詢、製給複製本）時使用：FHIR 標準格式，其他系統可直接讀取
+            <a
+              href={`/api/v1/fhir/Patient/${p.id}/$everything`}
+              download={`${p.chartNo}-fhir.json`}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium hover:bg-jade-50"
+            >
+              <Download className="size-4" /> 匯出 FHIR
+            </a>
+          )}
+          {can('patient:write') && (
+            <Button variant="secondary" onClick={() => router.push(`/patients/${p.id}/edit`)}>
+              <Pencil /> 編輯
+            </Button>
+          )}
+        </div>
       </div>
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} className="mb-6" />

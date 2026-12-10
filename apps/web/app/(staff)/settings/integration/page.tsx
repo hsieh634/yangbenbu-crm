@@ -1,0 +1,541 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  IMPORT_LIMITS,
+  type ApiKeyCreated,
+  type ApiKeyItem,
+  type ImportRowAction,
+  type PatientImportPreview,
+  type PatientImportResult,
+} from '@yangbenbu/shared';
+import { Copy, Download, ExternalLink, FileUp, KeyRound, Trash2 } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { RequirePermission } from '@/components/shell/guards';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
+import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
+import { Select } from '@/components/ui/form';
+import { FieldError, Input, Label } from '@/components/ui/input';
+import { Table, Td, Th } from '@/components/ui/table';
+import { useToast } from '@/components/ui/toast';
+import { ApiError, api } from '@/lib/api';
+import { useCan } from '@/lib/auth';
+import { formatDateTime } from '@/lib/utils';
+
+function useCopy() {
+  const toast = useToast();
+  return (value: string, label = '已複製') =>
+    void navigator.clipboard.writeText(value).then(() => toast(label));
+}
+
+// ── FHIR ────────────────────────────────────────────────────────────
+function FhirCard() {
+  const can = useCan();
+  const copy = useCopy();
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const base = `${origin}/api/v1/fhir`;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>FHIR 唯讀 API</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        <p className="text-ink-muted">
+          依衛福部「臺灣核心實作指引（TW Core
+          IG）」的格式輸出病患、就診、健康數據、問卷、領藥與預約。 HIS、健康存摺類 App
+          或資料平台可用 API 金鑰讀取。
+        </p>
+        <div>
+          <p className="text-xs text-ink-muted">FHIR Base URL</p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-md bg-paper px-2 py-1.5 text-xs">
+              {base}
+            </code>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="複製 FHIR Base URL"
+              onClick={() => copy(base)}
+            >
+              <Copy />
+            </Button>
+          </div>
+        </div>
+        <ul className="space-y-1 break-all text-xs text-ink-muted">
+          <li>
+            <code>GET /Patient?identifier=病歷號或身分證字號</code>
+          </li>
+          <li>
+            <code>GET /Observation?patient=病患ID&amp;code=29463-7</code>
+          </li>
+          <li>
+            <code>GET /Patient/病患ID/$everything</code>
+          </li>
+        </ul>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/v1/fhir/metadata"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm hover:bg-jade-50"
+          >
+            <ExternalLink className="size-4" /> CapabilityStatement
+          </a>
+          {can('data:export') && (
+            <a
+              href="/api/v1/integration/export"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-jade-700 px-3 text-sm text-white hover:bg-jade-800"
+            >
+              <Download className="size-4" /> 下載全診所資料（FHIR Bundle）
+            </a>
+          )}
+        </div>
+        <p className="text-xs text-ink-muted">
+          全診所匯出用於備份或更換系統，會包含完整身分證字號，並寫入稽核紀錄。
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── API 金鑰 ────────────────────────────────────────────────────────
+function CreatedKeyDialog({
+  created,
+  onClose,
+}: {
+  created: ApiKeyCreated | null;
+  onClose: () => void;
+}) {
+  const copy = useCopy();
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const example = created
+    ? `curl -H "Authorization: Bearer ${created.key}" \\\n  ${origin}/api/v1/fhir/Patient?identifier=P00001`
+    : '';
+  return (
+    <Dialog
+      open={!!created}
+      onClose={onClose}
+      title="金鑰已建立"
+      description="完整金鑰只會顯示這一次，請立即複製並交給介接廠商保存。"
+      footer={<Button onClick={onClose}>我已複製，關閉</Button>}
+    >
+      {created && (
+        <div className="space-y-4 text-sm">
+          <div>
+            <p className="text-xs text-ink-muted">{created.name}</p>
+            <div className="mt-1 flex items-center gap-2">
+              <code className="min-w-0 flex-1 break-all rounded-md bg-paper px-2 py-1.5 text-xs">
+                {created.key}
+              </code>
+              <Button variant="secondary" size="sm" onClick={() => copy(created.key, '已複製金鑰')}>
+                <Copy /> 複製
+              </Button>
+            </div>
+          </div>
+          <div>
+            <p className="text-xs text-ink-muted">呼叫範例</p>
+            <pre className="mt-1 overflow-x-auto rounded-md bg-paper px-2 py-1.5 text-xs">
+              {example}
+            </pre>
+          </div>
+          <Alert className="bg-ochre-100 text-ochre-700">
+            金鑰權限為唯讀，不含完整身分證字號與醫師欄位。外洩時請立即撤銷。
+          </Alert>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function ApiKeysCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [created, setCreated] = useState<ApiKeyCreated | null>(null);
+  const [confirm, setConfirm] = useState<ApiKeyItem | null>(null);
+  const keys = useQuery({
+    queryKey: ['api-keys'],
+    queryFn: () => api<ApiKeyItem[]>('/integration/api-keys'),
+  });
+  const create = useMutation({
+    mutationFn: () =>
+      api<ApiKeyCreated>('/integration/api-keys', { method: 'POST', json: { name } }),
+    onSuccess: (k) => {
+      setCreated(k);
+      setName('');
+      void qc.invalidateQueries({ queryKey: ['api-keys'] });
+    },
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => api<void>(`/integration/api-keys/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast('金鑰已撤銷');
+      setConfirm(null);
+      void qc.invalidateQueries({ queryKey: ['api-keys'] });
+    },
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    create.mutate();
+  };
+  const fieldError =
+    create.error instanceof ApiError ? create.error.problem?.errors?.[0]?.message : undefined;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>API 金鑰</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-2" noValidate>
+          <div className="min-w-48 flex-1">
+            <Label htmlFor="keyName">名稱（介接對象）</Label>
+            <Input
+              id="keyName"
+              placeholder="例如：展望 HIS、健康 App"
+              value={name}
+              maxLength={50}
+              aria-invalid={!!fieldError}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={create.isPending || !name.trim()}>
+            <KeyRound /> 建立金鑰
+          </Button>
+        </form>
+        <FieldError>{fieldError}</FieldError>
+        {create.error && !fieldError && <Alert>{create.error.message}</Alert>}
+      </CardContent>
+      {keys.error ? (
+        <Alert className="m-4">{keys.error.message}</Alert>
+      ) : keys.isPending ? (
+        <Skeleton className="m-4 h-24" />
+      ) : keys.data.length === 0 ? (
+        <EmptyState title="尚未建立金鑰">每個介接對象建立一把，方便個別撤銷與追蹤用量。</EmptyState>
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <Th>名稱</Th>
+              <Th>金鑰</Th>
+              <Th>建立</Th>
+              <Th>最後使用</Th>
+              <Th className="w-0" />
+            </tr>
+          </thead>
+          <tbody>
+            {keys.data.map((k) => (
+              <tr key={k.id} className={k.revokedAt ? 'text-ink-muted' : undefined}>
+                <Td className="whitespace-nowrap">
+                  {k.name} {k.revokedAt && <Badge>已撤銷</Badge>}
+                </Td>
+                <Td>
+                  <code className="text-xs">{k.prefix}…</code>
+                </Td>
+                <Td className="whitespace-nowrap text-xs">
+                  {formatDateTime(k.createdAt)}
+                  <span className="block text-ink-muted">{k.createdBy}</span>
+                </Td>
+                <Td className="whitespace-nowrap text-xs">
+                  {k.lastUsedAt ? formatDateTime(k.lastUsedAt) : '—'}
+                </Td>
+                <Td>
+                  {!k.revokedAt && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="whitespace-nowrap"
+                      onClick={() => setConfirm(k)}
+                    >
+                      <Trash2 /> 撤銷
+                    </Button>
+                  )}
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <CreatedKeyDialog created={created} onClose={() => setCreated(null)} />
+      <Dialog
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        title={`撤銷「${confirm?.name ?? ''}」？`}
+        description="撤銷後立即失效，使用這把金鑰的系統將無法再讀取資料。此動作無法復原。"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              disabled={revoke.isPending}
+              onClick={() => confirm && revoke.mutate(confirm.id)}
+            >
+              撤銷金鑰
+            </Button>
+          </>
+        }
+      >
+        {revoke.error && <Alert>{revoke.error.message}</Alert>}
+      </Dialog>
+    </Card>
+  );
+}
+
+// ── HIS 匯入 ────────────────────────────────────────────────────────
+const ACTION_LABEL: Record<ImportRowAction, string> = {
+  create: '新增',
+  update: '更新',
+  skip: '略過',
+  error: '錯誤',
+};
+const ACTION_TONE = { create: 'jade', update: 'ochre', skip: 'neutral', error: 'danger' } as const;
+
+/** HIS 匯出的 CSV 常是 Big5（Excel 另存 CSV 的預設），自動判斷：UTF-8 解不開就改用 Big5 */
+async function readCsv(file: File, encoding: 'auto' | 'utf-8' | 'big5'): Promise<string> {
+  const buf = await file.arrayBuffer();
+  if (encoding !== 'auto') return new TextDecoder(encoding).decode(buf);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('big5').decode(buf);
+  }
+}
+
+function ImportCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [encoding, setEncoding] = useState<'auto' | 'utf-8' | 'big5'>('auto');
+  const [updateExisting, setUpdateExisting] = useState(false);
+  const [csv, setCsv] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ImportRowAction | 'all'>('all');
+  const [result, setResult] = useState<PatientImportResult | null>(null);
+
+  const preview = useMutation({
+    mutationFn: (v: { text: string; update: boolean }) =>
+      api<PatientImportPreview>('/imports/patients/preview', {
+        method: 'POST',
+        json: { csv: v.text, updateExisting: v.update },
+      }),
+  });
+  const run = useMutation({
+    mutationFn: () =>
+      api<PatientImportResult>('/imports/patients', {
+        method: 'POST',
+        json: { csv, updateExisting },
+      }),
+    onSuccess: (r) => {
+      setResult(r);
+      preview.reset();
+      setCsv(null);
+      setFile(null);
+      if (inputRef.current) inputRef.current.value = '';
+      toast(`已匯入：新增 ${r.created} 位、更新 ${r.updated} 位`);
+      void qc.invalidateQueries({ queryKey: ['patients'] });
+    },
+  });
+
+  const load = async (f: File | null, enc = encoding) => {
+    setFile(f);
+    setResult(null);
+    setReadError(null);
+    preview.reset();
+    setCsv(null);
+    if (!f) return;
+    if (f.size > IMPORT_LIMITS.maxChars * 3) {
+      setReadError('檔案太大，請分批匯入（每次最多 2000 筆）');
+      return;
+    }
+    const text = await readCsv(f, enc);
+    setCsv(text);
+    preview.mutate({ text, update: updateExisting });
+  };
+
+  const p = preview.data;
+  const rows = p?.rows.filter((r) => filter === 'all' || r.action === filter) ?? [];
+  const willWrite = p ? p.totals.create + p.totals.update : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>匯入 HIS 病患名單</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        <p className="text-ink-muted">
+          從 HIS
+          匯出病患名單（CSV），先預覽比對結果再確認匯入。以病歷號或身分證字號比對既有病患，不會重複建檔；
+          生日可為民國或西元格式。
+          <a
+            href="/samples/his-patients-sample.csv"
+            download
+            className="ml-1 text-jade-700 hover:underline"
+          >
+            下載範例檔
+          </a>
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <Label htmlFor="csvFile">CSV 檔案</Label>
+            <input
+              ref={inputRef}
+              id="csvFile"
+              type="file"
+              accept=".csv,text/csv"
+              className="block text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-surface file:px-3 file:py-1.5 file:text-sm hover:file:bg-jade-50"
+              onChange={(e) => void load(e.target.files?.[0] ?? null)}
+            />
+          </div>
+          <div>
+            <Label htmlFor="encoding">編碼</Label>
+            <Select
+              id="encoding"
+              value={encoding}
+              onChange={(e) => {
+                const enc = e.target.value as typeof encoding;
+                setEncoding(enc);
+                if (file) void load(file, enc);
+              }}
+            >
+              <option value="auto">自動判斷</option>
+              <option value="utf-8">UTF-8</option>
+              <option value="big5">Big5（Excel 預設）</option>
+            </Select>
+          </div>
+          <label className="inline-flex h-10 items-center gap-2">
+            <input
+              type="checkbox"
+              checked={updateExisting}
+              onChange={(e) => {
+                setUpdateExisting(e.target.checked);
+                if (csv) preview.mutate({ text: csv, update: e.target.checked });
+              }}
+            />
+            已建檔的病患更新電話、地址等聯絡資料
+          </label>
+        </div>
+        {readError && <Alert>{readError}</Alert>}
+        {preview.error && <Alert>{preview.error.message}</Alert>}
+        {result && (
+          <Alert className="bg-jade-50 text-jade-700">
+            匯入完成：新增 {result.created} 位、更新 {result.updated} 位、略過 {result.skipped} 位
+            {result.failed > 0 && `、${result.failed} 列有錯誤未匯入`}。
+          </Alert>
+        )}
+        {preview.isPending && <Skeleton className="h-24" />}
+        {p && p.missingColumns.length > 0 && (
+          <Alert>
+            找不到必要欄位：{p.missingColumns.map((c) => c.label).join('、')}。
+            請確認第一列是欄位名稱（例如「姓名、出生日期、手機」）。檔案的欄位：
+            {p.headers.join('、')}
+          </Alert>
+        )}
+        {p && p.tooManyRows && <Alert>每次最多匯入 {IMPORT_LIMITS.maxRows} 筆，請分批匯入。</Alert>}
+        {p && p.missingColumns.length === 0 && !p.tooManyRows && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {p.columns
+                .filter((c) => c.header)
+                .map((c) => (
+                  <span key={c.column} className="rounded-md bg-paper px-2 py-1">
+                    {c.header} → <span className="font-medium">{c.label}</span>
+                  </span>
+                ))}
+              {p.unmapped.length > 0 && (
+                <span className="px-2 py-1 text-ink-muted">不匯入：{p.unmapped.join('、')}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="篩選">
+              {(['all', 'create', 'update', 'skip', 'error'] as const).map((a) => (
+                <Button
+                  key={a}
+                  size="sm"
+                  variant={filter === a ? 'primary' : 'secondary'}
+                  onClick={() => setFilter(a)}
+                  aria-pressed={filter === a}
+                >
+                  {a === 'all' ? `全部 ${p.rows.length}` : `${ACTION_LABEL[a]} ${p.totals[a]}`}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+      {p && p.missingColumns.length === 0 && !p.tooManyRows && (
+        <>
+          <div className="max-h-[28rem] overflow-y-auto border-y border-line">
+            <Table>
+              <thead className="sticky top-0 bg-surface">
+                <tr>
+                  <Th>列</Th>
+                  <Th>病歷號</Th>
+                  <Th>姓名</Th>
+                  <Th>處理</Th>
+                  <Th className="w-1/2">說明</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.line}>
+                    <Td className="text-ink-muted tabular-nums">{r.line}</Td>
+                    <Td className="whitespace-nowrap">{r.matchedChartNo ?? r.chartNo ?? '—'}</Td>
+                    <Td className="whitespace-nowrap">{r.name || '—'}</Td>
+                    <Td>
+                      <Badge tone={ACTION_TONE[r.action]}>{ACTION_LABEL[r.action]}</Badge>
+                    </Td>
+                    <Td className={r.action === 'error' ? 'text-danger' : 'text-ink-muted'}>
+                      {r.messages.join('；') || '—'}
+                    </Td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <Td colSpan={5} className="py-6 text-center text-ink-muted">
+                      沒有符合的列
+                    </Td>
+                  </tr>
+                )}
+              </tbody>
+            </Table>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4">
+            {run.error && <p className="text-sm text-danger">{run.error.message}</p>}
+            {p.totals.error > 0 && (
+              <p className="text-sm text-ink-muted">
+                有錯誤的 {p.totals.error} 列不會匯入，可修正後再匯入一次。
+              </p>
+            )}
+            <Button disabled={willWrite === 0 || run.isPending} onClick={() => run.mutate()}>
+              <FileUp /> 確認匯入（新增 {p.totals.create}、更新 {p.totals.update}）
+            </Button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+export default function IntegrationPage() {
+  const can = useCan();
+  return (
+    <RequirePermission permission="integration:manage">
+      <PageHeader
+        title="資料介接"
+        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單匯入。"
+      />
+      <div className="space-y-6">
+        <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
+          <FhirCard />
+          <ApiKeysCard />
+        </div>
+        {can('data:import') && <ImportCard />}
+      </div>
+    </RequirePermission>
+  );
+}

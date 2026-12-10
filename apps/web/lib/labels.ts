@@ -72,6 +72,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'line.messages.list': '檢視 LINE 訊息紀錄',
   'questionnaire.invite': '以 LINE 發送問卷',
   'settings.line.update': '修改 LINE 設定',
+  'fhir.read': 'FHIR 讀取',
+  'fhir.search': 'FHIR 查詢',
+  'fhir.everything': '匯出病患 FHIR 資料',
+  'fhir.export': '匯出全診所 FHIR 資料',
+  'api_key.create': '建立介接 API 金鑰',
+  'api_key.revoke': '撤銷介接 API 金鑰',
+  'patient.import': '匯入 HIS 病患名單',
   'access.denied': '越權嘗試',
 };
 

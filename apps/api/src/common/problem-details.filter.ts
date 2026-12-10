@@ -7,8 +7,31 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Prisma } from '@yangbenbu/db';
-import type { ProblemDetails } from '@yangbenbu/shared';
-import type { FastifyReply } from 'fastify';
+import { FHIR_CONTENT_TYPE, type ProblemDetails } from '@yangbenbu/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+
+const FHIR_ISSUE_CODES: Record<number, string> = {
+  400: 'invalid',
+  401: 'login',
+  403: 'forbidden',
+  404: 'not-found',
+  429: 'throttled',
+};
+
+function operationOutcome(problem: ProblemDetails) {
+  return {
+    resourceType: 'OperationOutcome',
+    issue: [
+      {
+        severity: 'error',
+        code:
+          FHIR_ISSUE_CODES[problem.status] ?? (problem.status >= 500 ? 'exception' : 'processing'),
+        details: problem.code ? { coding: [{ code: problem.code }] } : undefined,
+        diagnostics: problem.detail ?? problem.title,
+      },
+    ],
+  };
+}
 
 const TITLES: Record<number, string> = {
   400: '請求內容有誤',
@@ -65,6 +88,16 @@ export class ProblemDetailsFilter implements ExceptionFilter {
         title: TITLES[500]!,
         status: HttpStatus.INTERNAL_SERVER_ERROR,
       };
+    }
+
+    // FHIR API 依規格以 OperationOutcome 回報錯誤
+    const req = host.switchToHttp().getRequest<FastifyRequest>();
+    if (req.url.startsWith('/api/v1/fhir')) {
+      void reply
+        .status(problem.status)
+        .header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`)
+        .send(operationOutcome(problem));
+      return;
     }
 
     void reply

@@ -36,6 +36,9 @@ export const PERMISSIONS = {
   'staff:manage': '管理員工帳號',
   'settings:manage': '管理診所設定',
   'audit:read': '檢視稽核紀錄',
+  'data:export': '匯出資料（FHIR）',
+  'data:import': '匯入病患資料（HIS CSV）',
+  'integration:manage': '管理介接 API 金鑰',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

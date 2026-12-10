@@ -13,7 +13,7 @@ beforeAll(async () => {
   yangbenId = await clinicIdBySlug('demo-yangben');
   patientId = (
     await withTenant(db, yangbenId, (tx) =>
-      tx.patient.findFirstOrThrow({ orderBy: { chartNo: 'asc' } }),
+      tx.patient.findFirstOrThrow({ where: { chartNo: 'P00001' } }),
     )
   ).id;
 });

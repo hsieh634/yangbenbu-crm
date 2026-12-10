@@ -52,6 +52,7 @@ COPY --from=build --chown=node:node /app/apps/api/dist apps/api/dist
 COPY --from=build --chown=node:node /app/apps/worker/dist apps/worker/dist
 COPY --from=build --chown=node:node /app/apps/web/.next apps/web/.next
 COPY --from=build --chown=node:node /app/apps/web/next.config.ts apps/web/
+COPY --from=build --chown=node:node /app/apps/web/public apps/web/public
 COPY --chown=node:node scripts/demo-start.mjs scripts/
 RUN rm -rf apps/web/.next/cache
 USER node

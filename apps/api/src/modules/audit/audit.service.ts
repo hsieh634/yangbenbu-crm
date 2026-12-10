@@ -19,6 +19,21 @@ export interface AuditEntry {
   meta?: RequestMeta;
 }
 
+/** 以 API 金鑰呼叫時，在 metadata 標示是哪一把金鑰 */
+export function withApiKey(
+  auth: AuthContext,
+  metadata: Prisma.InputJsonValue | undefined,
+): Prisma.InputJsonValue | undefined {
+  if (!auth.apiKey) return metadata;
+  const base = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
+  return { ...base, apiKey: auth.apiKey };
+}
+
+function apiKeyNameOf(metadata: unknown): string | null {
+  const key = (metadata as { apiKey?: { name?: unknown } } | null)?.apiKey;
+  return typeof key?.name === 'string' ? key.name : null;
+}
+
 @Injectable()
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
@@ -74,7 +89,7 @@ export class AuditService {
       resourceType: data.resourceType,
       resourceId: data.resourceId,
       patientId: data.patientId,
-      metadata: data.metadata,
+      metadata: withApiKey(auth, data.metadata),
       meta,
     });
   }
@@ -136,6 +151,7 @@ export class AuditService {
           : null,
         actorRole: r.actorRole,
         byPatient: !!r.actorPatientId,
+        apiKeyName: apiKeyNameOf(r.metadata),
         action: r.action,
         resourceType: r.resourceType,
         resourceId: r.resourceId,

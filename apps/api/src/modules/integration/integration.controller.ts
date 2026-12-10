@@ -1,0 +1,170 @@
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Res,
+} from '@nestjs/common';
+import {
+  type ApiKeyCreated,
+  type ApiKeyItem,
+  FHIR_CONTENT_TYPE,
+  apiKeyCreateSchema,
+  patientImportRequestSchema,
+} from '@yangbenbu/shared';
+import type { FastifyReply } from 'fastify';
+import type { z } from 'zod';
+import type { AuthContext, RequestMeta } from '../../common/auth-context';
+import { CurrentAuth, ReqMeta, RequirePermissions } from '../../common/decorators';
+import { PrismaService } from '../../common/prisma.service';
+import { UuidPipe } from '../../common/uuid.pipe';
+import { ZodPipe } from '../../common/zod-validation.pipe';
+import { AuditService } from '../audit/audit.service';
+import { ApiKeyService } from '../auth/api-key.service';
+import { fhirBaseUrl } from '../fhir/fhir.controller';
+import { FhirService } from '../fhir/fhir.service';
+import { ImportsService } from './imports.service';
+
+/** 每家診所同時有效的金鑰上限（每個介接對象一把即可） */
+const MAX_ACTIVE_KEYS = 10;
+
+@Controller()
+export class IntegrationController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly apiKeys: ApiKeyService,
+    private readonly fhir: FhirService,
+    private readonly imports: ImportsService,
+  ) {}
+
+  // ── API 金鑰 ─────────────────────────────────────────────────────
+  @Get('integration/api-keys')
+  @RequirePermissions('integration:manage')
+  async listKeys(@CurrentAuth() auth: AuthContext): Promise<ApiKeyItem[]> {
+    const rows = await this.prisma.apiKey.findMany({
+      where: { clinicId: auth.clinicId },
+      include: { createdBy: { select: { name: true } } },
+      orderBy: [{ revokedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      prefix: r.prefix,
+      createdAt: r.createdAt.toISOString(),
+      createdBy: r.createdBy.name,
+      lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
+      revokedAt: r.revokedAt?.toISOString() ?? null,
+    }));
+  }
+
+  @Post('integration/api-keys')
+  @RequirePermissions('integration:manage')
+  async createKey(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Body(new ZodPipe(apiKeyCreateSchema)) body: z.output<typeof apiKeyCreateSchema>,
+  ): Promise<ApiKeyCreated> {
+    const active = await this.prisma.apiKey.count({
+      where: { clinicId: auth.clinicId, revokedAt: null },
+    });
+    if (active >= MAX_ACTIVE_KEYS)
+      throw new ConflictException({
+        code: 'TOO_MANY_API_KEYS',
+        message: `有效金鑰最多 ${MAX_ACTIVE_KEYS} 把，請先撤銷不用的金鑰`,
+      });
+    const { key, prefix, keyHash } = this.apiKeys.generate();
+    const row = await this.prisma.apiKey.create({
+      data: {
+        clinicId: auth.clinicId,
+        name: body.name,
+        prefix,
+        keyHash,
+        createdById: auth.staffId,
+      },
+    });
+    await this.prisma.tenant(auth.clinicId, (tx) =>
+      this.audit.log(tx, auth, meta, 'api_key.create', {
+        resourceType: 'ApiKey',
+        resourceId: row.id,
+        metadata: { name: row.name, prefix },
+      }),
+    );
+    return {
+      id: row.id,
+      name: row.name,
+      prefix,
+      key,
+      createdAt: row.createdAt.toISOString(),
+      createdBy: auth.staffName,
+      lastUsedAt: null,
+      revokedAt: null,
+    };
+  }
+
+  @Delete('integration/api-keys/:id')
+  @HttpCode(204)
+  @RequirePermissions('integration:manage')
+  async revokeKey(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Param('id', UuidPipe) id: string,
+  ): Promise<void> {
+    const row = await this.prisma.apiKey.findFirst({ where: { id, clinicId: auth.clinicId } });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: '找不到這把金鑰' });
+    if (row.revokedAt) return;
+    await this.prisma.apiKey.update({ where: { id }, data: { revokedAt: new Date() } });
+    await this.prisma.tenant(auth.clinicId, (tx) =>
+      this.audit.log(tx, auth, meta, 'api_key.revoke', {
+        resourceType: 'ApiKey',
+        resourceId: id,
+        metadata: { name: row.name, prefix: row.prefix },
+      }),
+    );
+  }
+
+  // ── 全診所 FHIR 匯出 ──────────────────────────────────────────────
+  @Get('integration/export')
+  @RequirePermissions('data:export')
+  async export(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const bundle = await this.fhir.exportAll(auth, meta, fhirBaseUrl());
+    const day = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+    void reply
+      .header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`)
+      .header('content-disposition', `attachment; filename="yangbenbu-fhir-${day}.json"`);
+    return bundle;
+  }
+
+  // ── HIS 病患名單匯入 ──────────────────────────────────────────────
+  @Post('imports/patients/preview')
+  @HttpCode(200)
+  @RequirePermissions('data:import')
+  preview(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodPipe(patientImportRequestSchema))
+    body: z.output<typeof patientImportRequestSchema>,
+  ) {
+    return this.imports.preview(auth, body.csv, body.updateExisting);
+  }
+
+  @Post('imports/patients')
+  @HttpCode(200)
+  @RequirePermissions('data:import')
+  importPatients(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Body(new ZodPipe(patientImportRequestSchema))
+    body: z.output<typeof patientImportRequestSchema>,
+  ) {
+    return this.imports.import(auth, meta, body.csv, body.updateExisting);
+  }
+}

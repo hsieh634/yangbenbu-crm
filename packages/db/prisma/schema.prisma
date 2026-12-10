@@ -168,6 +168,7 @@ model Clinic {
   memberships ClinicMembership[]
   patients    Patient[]
   auditLogs   AuditLog[]
+  apiKeys     ApiKey[]
 
   @@map("clinic")
 }
@@ -195,6 +196,7 @@ model Staff {
   schedules        DoctorSchedule[]
   appointmentsAsDr Appointment[]      @relation("AppointmentDoctor")
   visitsAsDr       Visit[]            @relation("VisitDoctor")
+  apiKeys          ApiKey[]
 
   @@map("staff")
 }
@@ -233,6 +235,27 @@ model Session {
 
   @@index([staffId])
   @@map("session")
+}
+
+/// 介接 API 金鑰（HIS、資料平台以 Bearer 讀取 FHIR API）。
+/// 與 Session 相同不套 RLS：驗證金鑰時還不知道是哪家診所。只存 SHA-256 雜湊。
+model ApiKey {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  clinicId    String    @map("clinic_id") @db.Uuid
+  name        String
+  /// 金鑰開頭（ybk_ 加 6 碼），用來辨認是哪一把
+  prefix      String
+  keyHash     String    @unique @map("key_hash")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lastUsedAt  DateTime? @map("last_used_at")
+  revokedAt   DateTime? @map("revoked_at")
+
+  clinic    Clinic @relation(fields: [clinicId], references: [id])
+  createdBy Staff  @relation(fields: [createdById], references: [id])
+
+  @@index([clinicId])
+  @@map("api_key")
 }
 
 /// 病患。病史與過敏屬特種個資，以 AES-256-GCM 加密儲存。

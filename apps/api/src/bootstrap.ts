@@ -18,7 +18,8 @@ export async function createApp(
   assertFieldKeys();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ trustProxy: true }),
+    // bodyLimit：HIS 病患名單 CSV 匯入（最多 2000 筆）需要比預設 1 MiB 稍大
+    new FastifyAdapter({ trustProxy: true, bodyLimit: 4 * 1024 * 1024 }),
     {
       bufferLogs: true,
       logger: options.logger === false ? false : undefined,

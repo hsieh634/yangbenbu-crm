@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { optionalText, type StaffRef } from './schemas';
 
 /**
- * 健康數據。代碼對應 LOINC，Phase 4 匯出 FHIR Observation 時直接使用。
+ * 健康數據。代碼對應 LOINC，匯出 FHIR Observation 時直接使用（見 fhir.ts）。
  * 血壓以一筆紀錄存收縮壓（value）與舒張壓（value2）。
  */
 export const OBSERVATION_TYPES = {

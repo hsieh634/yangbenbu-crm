@@ -9,8 +9,9 @@ import { Reflector } from '@nestjs/core';
 import { permissionsFor } from '@yangbenbu/shared';
 import type { FastifyRequest } from 'fastify';
 import { env } from '../config/env';
+import { ApiKeyService } from '../modules/auth/api-key.service';
 import { SessionService } from '../modules/auth/session.service';
-import { ALLOW_MFA_ENROLLMENT, ALLOW_MFA_PENDING, IS_PUBLIC } from './decorators';
+import { ALLOW_API_KEY, ALLOW_MFA_ENROLLMENT, ALLOW_MFA_PENDING, IS_PUBLIC } from './decorators';
 
 /**
  * 全域認證守衛：
@@ -23,6 +24,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
+    private readonly apiKeys: ApiKeyService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -31,6 +33,20 @@ export class AuthGuard implements CanActivate {
     if (flag(IS_PUBLIC)) return true;
 
     const req = ctx.switchToHttp().getRequest<FastifyRequest>();
+
+    // 介接 API 金鑰：只有標示 @AllowApiKey() 的端點（FHIR 唯讀 API）接受
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (bearer && flag(ALLOW_API_KEY)) {
+      const auth = await this.apiKeys.authenticate(bearer);
+      if (!auth)
+        throw new UnauthorizedException({
+          code: 'INVALID_API_KEY',
+          message: 'API 金鑰無效或已撤銷',
+        });
+      req.auth = auth;
+      return true;
+    }
+
     const session = await this.sessions.resolve(req);
     if (!session)
       throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: '請重新登入' });

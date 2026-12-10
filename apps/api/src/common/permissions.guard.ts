@@ -7,7 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Permission } from '@yangbenbu/shared';
 import type { FastifyRequest } from 'fastify';
-import { AuditService } from '../modules/audit/audit.service';
+import { AuditService, withApiKey } from '../modules/audit/audit.service';
 import { REQUIRED_PERMISSIONS, requestMeta } from './decorators';
 
 /** 檢查 @RequirePermissions()；拒絕存取時寫入稽核紀錄，方便發現越權嘗試 */
@@ -38,7 +38,11 @@ export class PermissionsGuard implements CanActivate {
       actorRole: auth.role,
       action: 'access.denied',
       outcome: 'DENIED',
-      metadata: { missing, method: req.method, route: req.routeOptions?.url ?? req.url },
+      metadata: withApiKey(auth, {
+        missing,
+        method: req.method,
+        route: req.routeOptions?.url ?? req.url,
+      }),
       meta: requestMeta(req),
     });
     throw new ForbiddenException({ code: 'FORBIDDEN', message: '您的角色沒有執行此操作的權限' });

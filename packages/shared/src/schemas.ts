@@ -76,6 +76,8 @@ export interface AuditLogEntry {
   actorRole: string | null;
   /** 病患本人在 LINE 上的操作（沒有員工操作人） */
   byPatient: boolean;
+  /** 透過介接 API 金鑰存取時的金鑰名稱 */
+  apiKeyName: string | null;
   action: string;
   resourceType: string | null;
   resourceId: string | null;

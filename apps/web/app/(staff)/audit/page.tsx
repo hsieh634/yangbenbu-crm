@@ -97,6 +97,11 @@ function AuditList() {
                   {formatDateTime(log.createdAt)}
                 </Td>
                 <Td className="whitespace-nowrap">
+                  {log.apiKeyName && (
+                    <span className="mr-1.5 rounded bg-paper px-1.5 py-0.5 text-xs text-ink-muted">
+                      API 金鑰：{log.apiKeyName}
+                    </span>
+                  )}
                   {log.actor?.name ?? (
                     <span className="text-ink-muted">
                       {log.byPatient ? '病患本人（LINE）' : '系統'}
