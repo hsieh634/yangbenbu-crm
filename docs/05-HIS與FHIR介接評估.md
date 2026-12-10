@@ -67,6 +67,7 @@ Base URL：`https://<網域>/api/v1/fhir`
 | `GET /Patient/:id/$everything`   | 單一病患的所有資料，依呼叫者權限過濾資源類型                 |
 | `GET /{Encounter…}?patient=`     | 就診、健康數據、問卷、領藥、預約；Observation 另支援 `code=` |
 | `GET /{type}/:id`                | 讀取單筆                                                     |
+| `GET /Questionnaire?url=`        | 問卷定義；`url` 為作答中的 canonical，可加 `\|版本`          |
 | `GET /api/v1/integration/export` | 全診所匯出（collection Bundle 下載，只有管理者）             |
 
 錯誤一律以 `OperationOutcome` 回應，`Content-Type: application/fhir+json`。
@@ -81,12 +82,15 @@ Base URL：`https://<網域>/api/v1/fhir`
 | 就診         | Encounter             | Encounter-twcore                               | 看板狀態對應 `arrived`／`in-progress`／`finished`；HIS 就診序號為識別碼   |
 | 體重、血壓等 | Observation           | body-weight／bloodPressure／heart-rate／simple | LOINC 代碼、UCUM 單位；血壓以收縮壓 8480-6、舒張壓 8462-4 兩個 component  |
 | 問卷作答     | QuestionnaireResponse | QuestionnaireResponse-twcore                   | 答案解密後依題型輸出；體質判定結果放在 narrative                          |
+| 問卷定義     | Questionnaire         | （TW Core 未定義，用 R4 基本資源）             | 每個版本都可取得；作答以 TW Core `questionnaire-url` 擴充指向當時版本     |
 | 領藥         | MedicationDispense    | MedicationDispense-twcore                      | `daysSupply`、HIS 處方號；作廢為 `entered-in-error`                       |
 | 預約         | Appointment           | （TW Core 未定義，用 R4 基本資源）             |                                                                           |
 
 健康數據的 LOINC 對應：體重 29463-7、體脂率 41982-0、腰圍 8280-0、血壓 85354-9、心跳 8867-4、睡眠時數 93832-4、血糖 2339-0。
 
 **刻意不輸出**：醫師欄位（主訴、四診、證型、治則、醫囑）。正式病歷以 HIS 為準，CRM 裡的摘要不應該成為第二份病歷流出去。
+
+**問卷定義與版本**：診所改了問卷題目後，範本版本加一，但舊的作答仍是依當時的題目填寫。因此 `Questionnaire` 的 ID 為「範本 ID + 版本」（例如 `…-v2`），目前版本取自範本，舊版本取自作答時保存的題目快照。每筆 `QuestionnaireResponse` 都以 TW Core 的 `questionnaire-url` 擴充指向當時版本的網址，對方系統可直接取得題目與選項。
 
 ### 4.3 驗證結果
 
@@ -96,7 +100,7 @@ Base URL：`https://<網域>/api/v1/fhir`
 - 剩下的 Warning 屬於三類，皆不影響資料正確性：
   1. 資源沒有 narrative（`dom-6`，最佳實務建議）
   2. 驗證時未連線術語伺服器，無法查核 LOINC／UCUM 代碼本身
-  3. QuestionnaireResponse 參照的 Questionnaire 定義無法解析（養本簿尚未以 FHIR 提供問卷定義，見第 6 節）
+  3. 驗證器不會以 `urn:` canonical 解析 Questionnaire。問卷定義另以 `Questionnaire` 資源提供，並收錄在 `$everything` 與全診所匯出中
 
 重新驗證的方法：
 
@@ -134,6 +138,5 @@ java -jar validator_cli.jar export.json -version 4.0.1 -ig tw.gov.mohw.twcore#1.
 | 預約、領藥紀錄的 CSV 匯入            | 病患名單之外，視 HIS 匯出內容再增加                                                         |
 | FHIR Bulk Data（非同步 NDJSON 匯出） | 目前全診所匯出是一次產生一個 Bundle，適合數千位病患；更大的診所改用 Bulk Data 規格          |
 | SMART on FHIR／OAuth 2.0             | 目前以 API 金鑰認證，適合點對點介接；若要讓病患授權第三方 App 讀取，需改用 OAuth            |
-| Questionnaire 資源                   | 以 FHIR 提供問卷定義，讓 QuestionnaireResponse 可被完整驗證                                 |
 | 寫入 API                             | 目前唯讀。若 HIS 要回寫（例如就診完成），需另外設計對照與衝突處理                           |
 | 中醫證型、治則的代碼化               | 目前為自由文字；若未來要交換，可參考衛福部中醫相關代碼表再行對應                            |

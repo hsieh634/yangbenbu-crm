@@ -171,7 +171,7 @@ describe('醫師欄位', () => {
           { clinical_note_enc: string }[]
         >`SELECT clinical_note_enc FROM visit WHERE id = ${visitId}::uuid`,
     );
-    expect(row!.clinical_note_enc).toMatch(/^v1:/);
+    expect(row!.clinical_note_enc).toMatch(/^v2:/);
     const log = await withTenant(db, yangbenId, (tx) =>
       tx.auditLog.findFirst({
         where: { action: 'visit.clinical_note.update' },

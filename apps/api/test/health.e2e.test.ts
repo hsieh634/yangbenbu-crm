@@ -105,7 +105,7 @@ describe('問卷：現場平板填寫', () => {
           { answers_enc: string }[]
         >`SELECT answers_enc FROM questionnaire_response WHERE id = ${responseId}::uuid`,
     );
-    expect(row!.answers_enc).toMatch(/^v1:/);
+    expect(row!.answers_enc).toMatch(/^v2:/);
     await expect(
       withTenant(
         db,
@@ -323,7 +323,7 @@ describe('調理方案與追蹤任務', () => {
           { note_enc: string }[]
         >`SELECT note_enc FROM care_contact WHERE note_enc IS NOT NULL LIMIT 1`,
     );
-    expect(row!.note_enc).toMatch(/^v1:/);
+    expect(row!.note_enc).toMatch(/^v2:/);
     expect(
       (
         await health('POST', `/follow-ups/${task.id}/contacts`, {

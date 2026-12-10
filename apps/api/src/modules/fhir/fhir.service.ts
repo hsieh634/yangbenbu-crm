@@ -14,7 +14,9 @@ import {
   OBSERVATION_TYPES,
   type ObservationType,
   type Permission,
+  type Question,
   TWCORE_PROFILES,
+  TWCORE_QUESTIONNAIRE_URL_EXT,
   clinicIdentifierSystem,
   isValidTaiwanId,
   normalizeTaiwanId,
@@ -31,6 +33,8 @@ import {
   toFhirOrganization,
   toFhirPatient,
   toFhirPractitioner,
+  questionnaireCanonical,
+  toFhirQuestionnaire,
   toFhirQuestionnaireResponse,
 } from './fhir.mappers';
 
@@ -44,6 +48,8 @@ export const FHIR_RESOURCES = {
   MedicationDispense: 'medication:read',
   Organization: null,
   Practitioner: null,
+  // 問卷題目是診所的設定，不含病患資料
+  Questionnaire: null,
 } as const satisfies Record<string, Permission | null>;
 export type FhirResourceType = keyof typeof FHIR_RESOURCES;
 const PATIENT_SCOPED = [
@@ -56,6 +62,9 @@ const PATIENT_SCOPED = [
 type PatientScopedType = (typeof PATIENT_SCOPED)[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Questionnaire 的 ID：<範本 ID>-v<版本> */
+const QUESTIONNAIRE_ID =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-v([1-9]\d{0,5})$/i;
 const LOINC_TO_TYPE = new Map(
   (Object.entries(OBSERVATION_TYPES) as [ObservationType, { loinc: string }][]).map(([t, s]) => [
     s.loinc,
@@ -67,6 +76,8 @@ export interface SearchParams {
   patient?: string;
   identifier?: string;
   code?: string;
+  /** Questionnaire：canonical，可加 |版本 */
+  url?: string;
   _count?: string;
   _offset?: string;
 }
@@ -96,6 +107,7 @@ export class FhirService {
         { name: 'patient', type: 'reference' },
         { name: 'code', type: 'token' },
       ],
+      Questionnaire: [{ name: 'url', type: 'uri' }],
     };
     return {
       resourceType: 'CapabilityStatement',
@@ -146,9 +158,10 @@ export class FhirService {
     meta: RequestMeta,
     type: string,
     id: string,
+    baseUrl: string,
   ): Promise<FhirResource> {
     const t = this.assertType(auth, type);
-    if (!UUID.test(id)) throw notFound(t, id);
+    if (!(t === 'Questionnaire' ? QUESTIONNAIRE_ID : UUID).test(id)) throw notFound(t, id);
     const clinic = await this.clinic(auth);
     return this.prisma.tenant(auth.clinicId, async (tx) => {
       let resource: FhirResource | null = null;
@@ -170,8 +183,15 @@ export class FhirService {
           }
           break;
         }
+        case 'Questionnaire': {
+          const [, templateId, version] = QUESTIONNAIRE_ID.exec(id)!;
+          [resource = null] = await this.questionnaires(tx, clinic, [
+            { templateId: templateId!, version: Number(version) },
+          ]);
+          break;
+        }
         default: {
-          const [r] = await this.load(tx, clinic, t, { id });
+          const [r] = await this.load(tx, clinic, t, { id }, baseUrl);
           resource = r ?? null;
           patientId = refId(resource?.subject);
         }
@@ -220,6 +240,10 @@ export class FhirService {
       } else if (t === 'Organization') {
         resources = [toFhirOrganization(clinic)];
         total = 1;
+      } else if (t === 'Questionnaire') {
+        const all = await this.searchQuestionnaires(tx, clinic, params.url);
+        total = all.length;
+        resources = all.slice(offset, offset + count);
       } else if (t === 'Practitioner') {
         const doctors = await this.prisma.clinicMembership.findMany({
           where: { clinicId: clinic.id, role: 'DOCTOR', isActive: true },
@@ -236,7 +260,9 @@ export class FhirService {
           where: { id: patientId, deletedAt: null },
           select: { id: true },
         });
-        const all = exists ? await this.load(tx, clinic, t, { patientId, code: params.code }) : [];
+        const all = exists
+          ? await this.load(tx, clinic, t, { patientId, code: params.code }, baseUrl)
+          : [];
         total = all.length;
         resources = all.slice(offset, offset + count);
       }
@@ -268,7 +294,7 @@ export class FhirService {
       const p = await tx.patient.findFirst({ where: { id, deletedAt: null } });
       if (!p) throw notFound('Patient', id);
       const view = this.patientView(auth, p.nationalIdEnc);
-      const { resources, types } = await this.collect(tx, auth, clinic, [p.id]);
+      const { resources, types } = await this.collect(tx, auth, clinic, [p.id], baseUrl);
       await this.audit.log(tx, auth, meta, 'fhir.everything', {
         resourceType: 'Patient',
         resourceId: p.id,
@@ -303,6 +329,7 @@ export class FhirService {
         auth,
         clinic,
         patients.map((p) => p.id),
+        baseUrl,
       );
       const patientResources = patients.map((p) =>
         toFhirPatient(p, clinic, this.patientView(auth, p.nationalIdEnc)),
@@ -386,21 +413,118 @@ export class FhirService {
     auth: AuthContext,
     clinic: Clinic,
     patientIds: string[],
+    baseUrl: string,
   ): Promise<{ resources: FhirResource[]; types: string[] }> {
     const types = PATIENT_SCOPED.filter((t) => auth.permissions.has(FHIR_RESOURCES[t]));
     const resources: FhirResource[] = [];
     for (const t of types) {
-      resources.push(...(await this.load(tx, clinic, t, { patientIds })));
+      resources.push(...(await this.load(tx, clinic, t, { patientIds }, baseUrl)));
     }
     const practitionerIds = resources.flatMap((r) => [...collectRefs(r, 'Practitioner')]);
+    // 問卷作答所對應的問卷定義（依作答當時的版本）
+    const versions = new Map<string, { templateId: string; version: number }>();
+    for (const r of resources) {
+      if (r.resourceType !== 'QuestionnaireResponse') continue;
+      const uri = (r.extension as { url: string; valueUri?: string }[] | undefined)?.find(
+        (e) => e.url === TWCORE_QUESTIONNAIRE_URL_EXT,
+      )?.valueUri;
+      const m = uri && QUESTIONNAIRE_ID.exec(uri.slice(uri.lastIndexOf('/') + 1));
+      if (m) versions.set(m[0], { templateId: m[1]!, version: Number(m[2]) });
+    }
+    const questionnaires = await this.questionnaires(tx, clinic, [...versions.values()]);
     return {
       resources: [
         toFhirOrganization(clinic),
         ...(await this.practitioners(practitionerIds, clinic.id)),
+        ...questionnaires,
         ...resources,
       ],
-      types: ['Organization', 'Practitioner', ...types],
+      types: [
+        'Organization',
+        'Practitioner',
+        ...(questionnaires.length ? ['Questionnaire'] : []),
+        ...types,
+      ],
     };
+  }
+
+  /**
+   * 取得指定版本的問卷定義。目前版本取自範本；舊版本取自作答時保存的題目快照，
+   * 所以範本改版後，舊的作答仍能對應到當時的題目。
+   */
+  private async questionnaires(
+    tx: TenantTx,
+    clinic: Clinic,
+    wanted: { templateId: string; version: number }[],
+  ): Promise<FhirResource[]> {
+    if (wanted.length === 0) return [];
+    const templates = await tx.questionnaireTemplate.findMany({
+      where: { id: { in: [...new Set(wanted.map((w) => w.templateId))] } },
+    });
+    const byId = new Map(templates.map((t) => [t.id, t]));
+    const out: FhirResource[] = [];
+    for (const w of wanted) {
+      const t = byId.get(w.templateId);
+      if (!t || w.version > t.version) continue;
+      let questions: Question[] | undefined;
+      if (w.version === t.version) {
+        questions = (t.definition as { questions: Question[] }).questions;
+      } else {
+        const snap = await tx.questionnaireResponse.findFirst({
+          where: { templateId: t.id, templateVersion: w.version },
+          select: { definitionSnapshot: true },
+        });
+        questions = (snap?.definitionSnapshot as { questions?: Question[] } | null)?.questions;
+      }
+      if (!questions) continue;
+      out.push(
+        toFhirQuestionnaire(
+          {
+            templateId: t.id,
+            code: t.code,
+            name: t.name,
+            description: t.description,
+            version: w.version,
+            current: w.version === t.version,
+            isActive: t.isActive,
+            questions,
+            updatedAt: t.updatedAt,
+          },
+          clinic,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /** Questionnaire 搜尋：不帶條件列出所有範本的目前版本；url=<canonical>[|版本] */
+  private async searchQuestionnaires(
+    tx: TenantTx,
+    clinic: Clinic,
+    url?: string,
+  ): Promise<FhirResource[]> {
+    let code: string | undefined;
+    let version: number | undefined;
+    if (url) {
+      const [canonical, v] = url.split('|', 2) as [string, string | undefined];
+      const prefix = questionnaireCanonical(clinic, '');
+      if (!canonical.startsWith(prefix) || canonical.length === prefix.length) return [];
+      code = canonical.slice(prefix.length);
+      if (v !== undefined) {
+        version = Number.parseInt(v, 10);
+        if (!Number.isInteger(version) || version < 1 || String(version) !== v) return [];
+      }
+    }
+    const templates = await tx.questionnaireTemplate.findMany({
+      where: { code },
+      orderBy: { code: 'asc' },
+      select: { id: true, version: true },
+    });
+    return this.questionnaires(
+      tx,
+      clinic,
+      templates.map((t) => ({ templateId: t.id, version: version ?? t.version })),
+    );
   }
 
   private async load(
@@ -408,6 +532,7 @@ export class FhirService {
     clinic: Clinic,
     type: PatientScopedType,
     filter: { id?: string; patientId?: string; patientIds?: string[]; code?: string },
+    baseUrl: string,
   ): Promise<FhirResource[]> {
     const patientId = filter.patientIds
       ? { in: filter.patientIds }
@@ -456,7 +581,12 @@ export class FhirService {
           orderBy: { submittedAt: 'desc' },
         });
         return rows.map((r) =>
-          toFhirQuestionnaireResponse(r, JSON.parse(decryptField(r.answersEnc)) as Answers, clinic),
+          toFhirQuestionnaireResponse(
+            r,
+            JSON.parse(decryptField(r.answersEnc)) as Answers,
+            clinic,
+            baseUrl,
+          ),
         );
       }
       case 'Appointment': {

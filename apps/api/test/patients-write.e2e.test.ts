@@ -90,8 +90,8 @@ describe('新增病患', () => {
         tx.$queryRaw<{ allergies_enc: string; medical_history_enc: string }[]>`
         SELECT allergies_enc, medical_history_enc FROM patient WHERE id = ${patientId}::uuid`,
     );
-    expect(row!.allergies_enc).toMatch(/^v1:/);
-    expect(row!.medical_history_enc).toMatch(/^v1:/);
+    expect(row!.allergies_enc).toMatch(/^v2:/);
+    expect(row!.medical_history_enc).toMatch(/^v2:/);
   });
 
   it('修改紀錄只記錄欄位名稱，不記錄內容', async () => {
@@ -132,7 +132,10 @@ describe('新增病患', () => {
 describe('同一位病患，不同角色看到的欄位不同', () => {
   let patientId: string;
   beforeAll(async () => {
-    patientId = (await frontDesk('GET', '/patients?pageSize=1')).body.items[0].id;
+    // 指定有完整聯絡資料的示範病患（其他測試匯入的病患可能沒有地址）
+    patientId = (await frontDesk('GET', '/patients?q=P00001')).body.items.find(
+      (p: { chartNo: string }) => p.chartNo === 'P00001',
+    ).id;
   });
 
   it('櫃檯看得到聯絡資料', async () => {

@@ -112,9 +112,11 @@ describe('身分證字號保護', () => {
       db,
       yangbenId,
       (tx) =>
-        tx.$queryRaw<{ national_id_enc: string }[]>`SELECT national_id_enc FROM patient LIMIT 1`,
+        tx.$queryRaw<
+          { national_id_enc: string }[]
+        >`SELECT national_id_enc FROM patient WHERE national_id_enc IS NOT NULL LIMIT 1`,
     );
-    expect(raw[0]!.national_id_enc).toMatch(/^v1:/);
+    expect(raw[0]!.national_id_enc).toMatch(/^v2:/);
   });
 });
 

@@ -13,6 +13,7 @@ const pickParams = (q: Record<string, unknown>): SearchParams => {
     patient: s('patient') ?? s('subject'),
     identifier: s('identifier'),
     code: s('code'),
+    url: s('url'),
     _count: s('_count'),
     _offset: s('_offset'),
   };
@@ -52,7 +53,7 @@ export class FhirController {
     @Param('type') type: string,
     @Param('id') id: string,
   ) {
-    return this.fhir.read(auth, meta, type, id);
+    return this.fhir.read(auth, meta, type, id, fhirBaseUrl());
   }
 
   @Get(':type')

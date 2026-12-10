@@ -155,7 +155,7 @@ describe('綁定', () => {
   beforeAll(async () => {
     const p = await withTenant(db, yangbenId, (tx) =>
       tx.patient.findFirstOrThrow({
-        where: { lineBindings: { none: { unboundAt: null } } },
+        where: { deletedAt: null, lineBindings: { none: { unboundAt: null } } },
         orderBy: { chartNo: 'desc' },
       }),
     );
@@ -221,7 +221,7 @@ describe('病患在 LINE 預約', () => {
     me = await lineLogin('Ubooker');
     const p = await withTenant(db, yangbenId, (tx) =>
       tx.patient.findFirstOrThrow({
-        where: { lineBindings: { none: { unboundAt: null } } },
+        where: { deletedAt: null, lineBindings: { none: { unboundAt: null } } },
         orderBy: { chartNo: 'asc' },
         skip: 2,
       }),
@@ -273,7 +273,10 @@ describe('病患在 LINE 預約', () => {
     expect(upcoming[0].cancellable).toBe(true);
     expect((await me('POST', `/me/appointments/${upcoming[0].id}/cancel`)).status).toBe(204);
     const other = await withTenant(db, yangbenId, (tx) =>
-      tx.patient.findFirstOrThrow({ where: { id: { not: myId } }, select: { id: true } }),
+      tx.patient.findFirstOrThrow({
+        where: { id: { not: myId }, deletedAt: null },
+        select: { id: true },
+      }),
     );
     const foreign = (
       await frontDesk('POST', '/appointments', {
@@ -296,7 +299,7 @@ describe('LINE 問卷與推播佇列', () => {
     me = await lineLogin('Uquestion');
     const p = await withTenant(db, yangbenId, (tx) =>
       tx.patient.findFirstOrThrow({
-        where: { lineBindings: { none: { unboundAt: null } } },
+        where: { deletedAt: null, lineBindings: { none: { unboundAt: null } } },
         orderBy: { chartNo: 'asc' },
         skip: 5,
       }),
@@ -326,7 +329,7 @@ describe('LINE 問卷與推播佇列', () => {
         SELECT body_enc, status FROM outbound_message WHERE patient_id = ${patientId}::uuid`,
     );
     expect(row).toMatchObject({ status: 'QUEUED' });
-    expect(row!.body_enc).toMatch(/^v1:/);
+    expect(row!.body_enc).toMatch(/^v2:/);
     const log = await admin('GET', `/line/messages?patientId=${patientId}`);
     expect(log.body[0]).toMatchObject({ kind: 'QUESTIONNAIRE_INVITE', status: 'QUEUED' });
     expect(log.body[0].link).toContain(`/questionnaires/${inviteId}`);

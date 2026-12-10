@@ -25,6 +25,9 @@ export const TWCORE_PROFILES = {
   Bundle: `${TWCORE}Bundle-twcore`,
 } as const;
 
+/** TW Core 擴充：QuestionnaireResponse.questionnaire 可直接取得問卷定義的網址 */
+export const TWCORE_QUESTIONNAIRE_URL_EXT = `${TWCORE}questionnaire-url`;
+
 export const FHIR_SYSTEMS = {
   identifierType: 'http://terminology.hl7.org/CodeSystem/v2-0203',
   /** 內政部：身分證字號 */

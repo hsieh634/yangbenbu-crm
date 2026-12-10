@@ -1,6 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { cleanupDemoVisitorData, withTenant } from '@yangbenbu/db';
-import { CONSTITUTION_QUESTIONNAIRE, type Answers } from '@yangbenbu/shared';
+import {
+  CONSTITUTION_QUESTIONNAIRE,
+  TWCORE_QUESTIONNAIRE_URL_EXT,
+  type Answers,
+} from '@yangbenbu/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetEnvCache } from '../src/config/env';
 import { ACCOUNTS, as, clinicIdBySlug, db, login, startApp, type Caller } from './helpers';
@@ -193,6 +197,113 @@ describe('FHIR：資源內容與權限', () => {
     expect(qr.item).toHaveLength(CONSTITUTION_QUESTIONNAIRE.questions.length);
     expect(qr.item[0].answer[0].valueInteger).toBe(2);
     expect(qr.text.div).toContain('中醫體質問卷');
+  });
+
+  it('Questionnaire：作答附上 TW Core 問卷網址，可取得當時版本的題目', async () => {
+    const qr = (await doctor('GET', `/fhir/QuestionnaireResponse?patient=${patientId}`)).body
+      .entry[0].resource;
+    const ext = qr.extension.find((e: { url: string }) => e.url === TWCORE_QUESTIONNAIRE_URL_EXT);
+    expect(ext.url).toBe(TWCORE_QUESTIONNAIRE_URL_EXT);
+    const path = ext.valueUri.slice(ext.valueUri.indexOf('/fhir/'));
+    expect(path).toMatch(/^\/fhir\/Questionnaire\/[0-9a-f-]{36}-v\d+$/);
+
+    const q = await doctor('GET', path);
+    expect(q.status).toBe(200);
+    expect(`${q.body.url}|${q.body.version}`).toBe(qr.questionnaire);
+    expect(q.body.status).toBe('active');
+    expect(q.body.name).toBe('TcmConstitution');
+    expect(q.body.title).toContain('中醫體質問卷');
+    // 題目與作答一一對應，題型與答案型別一致
+    expect(q.body.item.map((i: { linkId: string }) => i.linkId)).toEqual(
+      qr.item.map((i: { linkId: string }) => i.linkId),
+    );
+    expect(q.body.item[0].type).toBe('integer');
+    expect(qr.item[0].answer[0].valueInteger).toBeDefined();
+
+    // 以 canonical 搜尋；不存在的版本或別家診所的 canonical 搜不到
+    const [canonical, version] = qr.questionnaire.split('|');
+    const found = await doctor(
+      'GET',
+      `/fhir/Questionnaire?url=${encodeURIComponent(qr.questionnaire)}`,
+    );
+    expect(found.body.total).toBe(1);
+    expect(found.body.entry[0].resource.version).toBe(version);
+    const none = await doctor(
+      'GET',
+      `/fhir/Questionnaire?url=${encodeURIComponent(`${canonical}|999`)}`,
+    );
+    expect(none.body.total).toBe(0);
+    const other = await qingheAdmin(
+      'GET',
+      `/fhir/Questionnaire?url=${encodeURIComponent(canonical)}`,
+    );
+    expect(other.body.total).toBe(0);
+    expect((await qingheAdmin('GET', path)).status).toBe(404);
+
+    // 列出所有問卷（目前版本）
+    const list = await frontDesk('GET', '/fhir/Questionnaire');
+    expect(list.body.total).toBeGreaterThanOrEqual(2);
+  });
+
+  it('Questionnaire：範本改版後，舊作答仍對應到當時的題目', async () => {
+    const definition = (text: string) => ({
+      questions: [{ id: 'q1', text, type: 'scale', min: 1, max: 5, required: true }],
+      scoring: { method: 'none' },
+    });
+    const created = await admin('POST', '/questionnaire-templates', {
+      code: 'FHIR_VERSION_TEST',
+      name: '改版測試問卷',
+      definition: definition('第一版題目'),
+      isActive: true,
+    });
+    expect(created.status).toBe(201);
+    expect(
+      (
+        await frontDesk('POST', `/patients/${patientId}/questionnaire-responses`, {
+          templateId: created.body.id,
+          answers: { q1: 4 },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await admin('PATCH', `/questionnaire-templates/${created.body.id}`, {
+          code: 'FHIR_VERSION_TEST',
+          name: '改版測試問卷',
+          definition: definition('第二版題目'),
+          isActive: true,
+        })
+      ).status,
+    ).toBe(200);
+
+    const v1 = await doctor('GET', `/fhir/Questionnaire/${created.body.id}-v1`);
+    expect(v1.body.status).toBe('retired');
+    expect(v1.body.item[0].text).toBe('第一版題目');
+    const v2 = await doctor('GET', `/fhir/Questionnaire/${created.body.id}-v2`);
+    expect(v2.body.status).toBe('active');
+    expect(v2.body.item[0].text).toBe('第二版題目');
+    expect((await doctor('GET', `/fhir/Questionnaire/${created.body.id}-v3`)).status).toBe(404);
+
+    // $everything 附上作答當時版本的問卷定義
+    const all = await doctor('GET', `/fhir/Patient/${patientId}/$everything`);
+    const qs = all.body.entry
+      .map((e: { resource: { resourceType: string; id: string } }) => e.resource)
+      .filter((r: { resourceType: string }) => r.resourceType === 'Questionnaire')
+      .map((r: { id: string }) => r.id);
+    expect(qs).toContain(`${created.body.id}-v1`);
+    expect(qs).not.toContain(`${created.body.id}-v2`);
+
+    // 停用測試用範本，不影響其他測試的範本清單
+    expect(
+      (
+        await admin('PATCH', `/questionnaire-templates/${created.body.id}`, {
+          code: 'FHIR_VERSION_TEST',
+          name: '改版測試問卷',
+          definition: definition('第二版題目'),
+          isActive: false,
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it('MedicationDispense：給藥天數與 HIS 處方號', async () => {
@@ -411,9 +522,9 @@ describe('HIS 病患名單匯入', () => {
     expect(created.birthDate.toISOString().slice(0, 10)).toBe('1991-05-06');
     expect(created.gender).toBe('FEMALE');
     expect(created.source).toBe('HIS 匯入');
-    expect(created.nationalIdEnc).toMatch(/^v1:/);
+    expect(created.nationalIdEnc).toMatch(/^v2:/);
     expect(created.nationalIdEnc).not.toContain('B123456780');
-    expect(created.allergiesEnc).toMatch(/^v1:/);
+    expect(created.allergiesEnc).toMatch(/^v2:/);
     expect(created.hasAllergy).toBe(true);
     expect(updated.name).toBe(before.name);
     expect(updated.phone).toBe('0912999999');

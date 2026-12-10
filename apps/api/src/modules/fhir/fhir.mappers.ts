@@ -18,6 +18,7 @@ import {
   OBSERVATION_TYPES,
   type Question,
   TWCORE_PROFILES,
+  TWCORE_QUESTIONNAIRE_URL_EXT,
   clinicIdentifierSystem,
 } from '@yangbenbu/shared';
 
@@ -241,20 +242,34 @@ function answerItems(questions: Question[], answers: Answers, optionSystem: stri
   return items;
 }
 
+/** 問卷定義的 canonical：診所命名空間 + 範本代碼（版本另以 `|版本` 標示） */
+export const questionnaireCanonical = (clinic: Pick<Clinic, 'slug'>, code: string) =>
+  `urn:yangbenbu:${clinic.slug}:questionnaire:${code}`;
+
+/** Questionnaire 資源 ID：範本 ID + 版本，每個版本的題目都可單獨取得 */
+export const questionnaireId = (templateId: string, version: number) => `${templateId}-v${version}`;
+
 export function toFhirQuestionnaireResponse(
   r: QuestionnaireResponse & { template: { code: string; name: string } },
   answers: Answers,
   clinic: Clinic,
+  baseUrl: string,
 ): FhirResource {
   const snapshot = r.definitionSnapshot as { questions?: Question[] } | null;
   const result = r.result as { summary?: string | null } | null;
-  const questionnaire = `urn:yangbenbu:${clinic.slug}:questionnaire:${r.template.code}`;
+  const questionnaire = questionnaireCanonical(clinic, r.template.code);
   return {
     resourceType: 'QuestionnaireResponse',
     id: r.id,
     meta: { profile: [TWCORE_PROFILES.QuestionnaireResponse] },
-    // 問卷定義的 canonical：診所命名空間 + 範本代碼 | 版本
     questionnaire: `${questionnaire}|${r.templateVersion}`,
+    // TW Core 擴充（掛在 QuestionnaireResponse 本身）：可直接取得問卷定義的網址
+    extension: [
+      {
+        url: TWCORE_QUESTIONNAIRE_URL_EXT,
+        valueUri: `${baseUrl}/Questionnaire/${questionnaireId(r.templateId, r.templateVersion)}`,
+      },
+    ],
     status: 'completed',
     subject: ref('Patient', r.patientId),
     encounter: r.visitId ? ref('Encounter', r.visitId) : undefined,
@@ -276,6 +291,97 @@ export function toFhirQuestionnaireResponse(
           }
         : undefined,
     item: answerItems(snapshot?.questions ?? [], answers, questionnaire),
+  };
+}
+
+export interface QuestionnaireVersion {
+  templateId: string;
+  code: string;
+  name: string;
+  description: string | null;
+  version: number;
+  /** 是否為範本目前的版本（舊版本一律標示為 retired） */
+  current: boolean;
+  isActive: boolean;
+  questions: Question[];
+  updatedAt: Date;
+}
+
+const EXT = {
+  minValue: 'http://hl7.org/fhir/StructureDefinition/minValue',
+  maxValue: 'http://hl7.org/fhir/StructureDefinition/maxValue',
+  itemControl: 'http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl',
+};
+
+/** 問卷題目 → Questionnaire.item；與 QuestionnaireResponse 的答案型別一一對應 */
+function questionItem(q: Question, optionSystem: string): Record<string, unknown> {
+  const item: Record<string, unknown> = { linkId: q.id, text: q.text, required: q.required };
+  const range = (min: number | undefined, max: number | undefined, kind: 'Integer' | 'Decimal') =>
+    [
+      min !== undefined ? { url: EXT.minValue, [`value${kind}`]: min } : null,
+      max !== undefined ? { url: EXT.maxValue, [`value${kind}`]: max } : null,
+    ].filter(Boolean);
+  switch (q.type) {
+    case 'single':
+    case 'multi':
+      item.type = 'choice';
+      if (q.type === 'multi') item.repeats = true;
+      item.answerOption = q.options.map((o) => ({
+        valueCoding: { system: `${optionSystem}:${q.id}`, code: o.value, display: o.label },
+      }));
+      break;
+    case 'scale':
+      item.type = 'integer';
+      item.extension = range(q.min, q.max, 'Integer');
+      break;
+    case 'number':
+      item.type = 'decimal';
+      item.extension = range(q.min, q.max, 'Decimal');
+      break;
+    default:
+      item.type = 'text';
+      item.maxLength = q.maxLength;
+  }
+  if (q.help) {
+    item.item = [
+      {
+        linkId: `${q.id}_help`,
+        type: 'display',
+        text: q.help,
+        extension: [
+          {
+            url: EXT.itemControl,
+            valueCodeableConcept: {
+              coding: [{ system: 'http://hl7.org/fhir/questionnaire-item-control', code: 'help' }],
+            },
+          },
+        ],
+      },
+    ];
+  }
+  return item;
+}
+
+export function toFhirQuestionnaire(v: QuestionnaireVersion, clinic: Clinic): FhirResource {
+  const url = questionnaireCanonical(clinic, v.code);
+  return {
+    resourceType: 'Questionnaire',
+    id: questionnaireId(v.templateId, v.version),
+    url,
+    version: String(v.version),
+    // 可供程式使用的名稱：範本代碼轉成大駝峰（例如 TCM_CONSTITUTION → TcmConstitution）
+    name: v.code
+      .split(/[^A-Za-z0-9]+/)
+      .filter(Boolean)
+      .map((w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase())
+      .join(''),
+    title: v.name,
+    status: v.current && v.isActive ? 'active' : 'retired',
+    subjectType: ['Patient'],
+    date: v.current ? v.updatedAt.toISOString() : undefined,
+    publisher: clinic.name,
+    description: v.description ?? undefined,
+    item: v.questions.map((q) => questionItem(q, url)),
   };
 }
 

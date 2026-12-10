@@ -15,7 +15,8 @@
     "db:migrate": "pnpm --filter @yangbenbu/db migrate:dev",
     "db:deploy": "pnpm --filter @yangbenbu/db migrate:deploy",
     "db:seed": "pnpm --filter @yangbenbu/db seed",
-    "db:reset": "pnpm --filter @yangbenbu/db migrate:reset"
+    "db:reset": "pnpm --filter @yangbenbu/db migrate:reset",
+    "db:rotate-keys": "pnpm --filter @yangbenbu/db rotate-keys"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

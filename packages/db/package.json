@@ -19,7 +19,8 @@
     "migrate:dev": "dotenv -e ../../.env -- prisma migrate dev",
     "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
     "migrate:reset": "dotenv -e ../../.env -- prisma migrate reset --force --skip-seed",
-    "seed": "dotenv -e ../../.env -- tsx src/seed.ts"
+    "seed": "dotenv -e ../../.env -- tsx src/seed.ts",
+    "rotate-keys": "dotenv -e ../../.env -- tsx src/rotate-field-keys-cli.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.0.2",
