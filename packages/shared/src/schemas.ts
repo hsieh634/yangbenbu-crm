@@ -74,6 +74,8 @@ export interface AuditLogEntry {
   createdAt: string;
   actor: { id: string; name: string } | null;
   actorRole: string | null;
+  /** 病患本人在 LINE 上的操作（沒有員工操作人） */
+  byPatient: boolean;
   action: string;
   resourceType: string | null;
   resourceId: string | null;

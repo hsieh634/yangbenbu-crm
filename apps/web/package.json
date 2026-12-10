@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
+    "@line/liff": "2.32.0",
     "@tanstack/react-query": "^5.90.0",
     "@yangbenbu/shared": "workspace:*",
     "class-variance-authority": "^0.7.1",

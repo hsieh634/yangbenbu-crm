@@ -15,3 +15,4 @@ export * from './observations';
 export * from './care-plans';
 export * from './follow-ups';
 export * from './reports';
+export * from './me';

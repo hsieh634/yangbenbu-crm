@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   CCMQ_VERDICT_LABELS,
   RESPONSE_SOURCE_LABELS,
@@ -10,7 +10,7 @@ import {
   type QuestionnaireResponseItem,
   type QuestionnaireTemplateItem,
 } from '@yangbenbu/shared';
-import { ClipboardPen, Lock } from 'lucide-react';
+import { ClipboardPen, Lock, Send } from 'lucide-react';
 import { useState } from 'react';
 import { MeterList } from '@/components/charts/meter-list';
 import { Badge } from '@/components/ui/badge';
@@ -19,18 +19,38 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/form';
+import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { formatDateTime } from '@/lib/utils';
 
-/** 現場平板填寫：在新分頁開啟全螢幕填寫畫面，交給病患 */
+/**
+ * 發放問卷：
+ * - 現場平板填寫：在新分頁開啟全螢幕填寫畫面，交給病患
+ * - LINE 發送：已綁定 LINE 的病患會收到填寫連結，可以在家填
+ */
 export function KioskLauncher({ patientId }: { patientId: string }) {
+  const toast = useToast();
   const { data: templates } = useQuery({
     queryKey: ['questionnaire-templates'],
     queryFn: () => api<QuestionnaireTemplateItem[]>('/questionnaire-templates'),
   });
   const [templateId, setTemplateId] = useState('');
   const chosen = templateId || templates?.[0]?.id || '';
+  const invite = useMutation({
+    mutationFn: () =>
+      api<{ delivery: 'queued' | 'not_bound' | 'duplicate' }>(
+        `/patients/${patientId}/questionnaire-invites`,
+        { method: 'POST', json: { templateId: chosen } },
+      ),
+    onSuccess: (r) =>
+      toast(
+        r.delivery === 'not_bound'
+          ? '病患尚未綁定 LINE：問卷已建立，綁定後可在「我的養本簿」填寫'
+          : '已透過 LINE 傳送問卷連結',
+      ),
+    onError: (err) => toast(err.message, 'error'),
+  });
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select
@@ -53,6 +73,13 @@ export function KioskLauncher({ patientId }: { patientId: string }) {
         }
       >
         <ClipboardPen /> 現場平板填寫
+      </Button>
+      <Button
+        variant="secondary"
+        disabled={!chosen || invite.isPending}
+        onClick={() => invite.mutate()}
+      >
+        <Send /> LINE 發送
       </Button>
     </div>
   );
@@ -165,7 +192,7 @@ export function QuestionnairesPanel({ patientId }: { patientId: string }) {
       {can('questionnaire:assign') && (
         <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <p className="text-sm text-ink-muted">
-            開啟後將平板交給病患填寫；完成後畫面不會顯示結果。
+            平板：交給病患現場填寫，完成後畫面不顯示結果。LINE：病患在手機上填寫，可以分次完成。
           </p>
           <KioskLauncher patientId={patientId} />
         </Card>

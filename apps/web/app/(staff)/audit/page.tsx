@@ -97,7 +97,11 @@ function AuditList() {
                   {formatDateTime(log.createdAt)}
                 </Td>
                 <Td className="whitespace-nowrap">
-                  {log.actor?.name ?? <span className="text-ink-muted">系統</span>}
+                  {log.actor?.name ?? (
+                    <span className="text-ink-muted">
+                      {log.byPatient ? '病患本人（LINE）' : '系統'}
+                    </span>
+                  )}
                   {log.actorRole && (
                     <span className="ml-1.5 text-xs text-ink-muted">
                       {ROLE_LABELS[log.actorRole as Role]}

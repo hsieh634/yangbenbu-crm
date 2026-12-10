@@ -64,6 +64,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'settings.questionnaire.update': '修改問卷範本',
   'settings.care_plan_template.create': '新增方案範本',
   'settings.care_plan_template.update': '修改方案範本',
+  'patient_portal.login': '病患登入 LINE',
+  'patient_portal.bind': '病患綁定 LINE',
+  'patient_portal.unbind': '病患解除 LINE 綁定',
+  'line.unbind': '解除病患 LINE 綁定',
+  'line.care_message': '傳送 LINE 關懷訊息',
+  'line.messages.list': '檢視 LINE 訊息紀錄',
+  'questionnaire.invite': '以 LINE 發送問卷',
+  'settings.line.update': '修改 LINE 設定',
   'access.denied': '越權嘗試',
 };
 

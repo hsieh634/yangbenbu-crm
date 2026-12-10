@@ -13,11 +13,14 @@ import { HealthController } from './modules/health/health.controller';
 import { CarePlansModule } from './modules/care-plans/care-plans.module';
 import { ClinicModule } from './modules/clinic/clinic.module';
 import { FollowUpsModule } from './modules/follow-ups/follow-ups.module';
+import { LineModule } from './modules/line/line.module';
+import { MeModule } from './modules/me/me.module';
 import { ObservationsModule } from './modules/observations/observations.module';
 import { QuestionnairesModule } from './modules/questionnaires/questionnaires.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { MedicationsModule } from './modules/medications/medications.module';
 import { PackagesModule } from './modules/packages/packages.module';
+import { PatientAuthModule } from './modules/patient-auth/patient-auth.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { SchedulingModule } from './modules/scheduling/scheduling.module';
 import { StaffModule } from './modules/staff/staff.module';
@@ -63,6 +66,9 @@ import { VisitsModule } from './modules/visits/visits.module';
     CarePlansModule,
     FollowUpsModule,
     ReportsModule,
+    PatientAuthModule,
+    MeModule,
+    LineModule,
     StaffModule,
   ],
   controllers: [HealthController],

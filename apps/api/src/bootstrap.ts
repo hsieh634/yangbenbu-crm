@@ -19,7 +19,12 @@ export async function createApp(
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({ trustProxy: true }),
-    { bufferLogs: true, logger: options.logger === false ? false : undefined },
+    {
+      bufferLogs: true,
+      logger: options.logger === false ? false : undefined,
+      // LINE webhook 需要原始內容驗證簽章
+      rawBody: true,
+    },
   );
   if (options.logger !== false) app.useLogger(app.get(Logger));
 

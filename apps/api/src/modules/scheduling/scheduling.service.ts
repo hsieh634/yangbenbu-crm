@@ -77,7 +77,10 @@ export class SchedulingService {
     );
   }
 
-  async availability(auth: AuthContext, query: AvailabilityQuery): Promise<AvailabilityResponse> {
+  async availability(
+    auth: Pick<AuthContext, 'clinicId'>,
+    query: AvailabilityQuery,
+  ): Promise<AvailabilityResponse> {
     const doctors = (await this.clinic.doctors(auth.clinicId)).filter(
       (d) => !query.doctorId || d.id === query.doctorId,
     );
@@ -198,47 +201,69 @@ export class SchedulingService {
     }
   }
 
+  /**
+   * 建立預約（交易內）：檢查門診時段、休診、名額與病患重複預約。
+   * 櫃檯預約與病患在 LINE 自行預約共用同一套規則。
+   */
+  async bookInTx(
+    tx: TenantTx,
+    clinicId: string,
+    input: {
+      patientId: string;
+      doctorId: string;
+      startAt: Date;
+      serviceId?: string | null;
+      source: AppointmentItem['source'];
+      note?: string | null;
+      createdById: string | null;
+    },
+  ) {
+    if (input.startAt.getTime() < Date.now()) {
+      throw new ConflictException({ code: 'SLOT_IN_PAST', message: '不能預約已經過去的時段' });
+    }
+    if (
+      input.serviceId &&
+      !(await tx.service.findFirst({ where: { id: input.serviceId, isActive: true } }))
+    ) {
+      throw new NotFoundException({ code: 'SERVICE_NOT_FOUND', message: '找不到服務項目' });
+    }
+    const slot = await this.resolveSlot(tx, clinicId, input.doctorId, input.startAt);
+    const endAt = new Date(input.startAt.getTime() + slot.slotMinutes * 60_000);
+    await this.assertBookable(tx, {
+      doctorId: input.doctorId,
+      patientId: input.patientId,
+      startAt: input.startAt,
+      endAt,
+      slot,
+    });
+    return tx.appointment.create({
+      data: {
+        patientId: input.patientId,
+        doctorId: input.doctorId,
+        serviceId: input.serviceId ?? null,
+        roomId: slot.roomId,
+        startAt: input.startAt,
+        endAt,
+        source: input.source,
+        note: input.note ?? null,
+        createdById: input.createdById,
+      },
+      include: appointmentInclude,
+    });
+  }
+
   async create(
     auth: AuthContext,
     input: z.output<typeof appointmentCreateSchema>,
     meta: RequestMeta,
   ): Promise<AppointmentItem> {
     await this.clinic.assertDoctor(auth.clinicId, input.doctorId);
-    const startAt = new Date(input.startAt);
-    if (startAt.getTime() < Date.now()) {
-      throw new ConflictException({ code: 'SLOT_IN_PAST', message: '不能預約已經過去的時段' });
-    }
     return this.prisma.tenant(auth.clinicId, async (tx) => {
       await findPatientOrThrow(tx, input.patientId);
-      if (
-        input.serviceId &&
-        !(await tx.service.findFirst({ where: { id: input.serviceId, isActive: true } }))
-      ) {
-        throw new NotFoundException({ code: 'SERVICE_NOT_FOUND', message: '找不到服務項目' });
-      }
-      const slot = await this.resolveSlot(tx, auth.clinicId, input.doctorId, startAt);
-      const endAt = new Date(startAt.getTime() + slot.slotMinutes * 60_000);
-      await this.assertBookable(tx, {
-        doctorId: input.doctorId,
-        patientId: input.patientId,
-        startAt,
-        endAt,
-        slot,
-      });
-
-      const a = await tx.appointment.create({
-        data: {
-          patientId: input.patientId,
-          doctorId: input.doctorId,
-          serviceId: input.serviceId ?? null,
-          roomId: slot.roomId,
-          startAt,
-          endAt,
-          source: input.source,
-          note: input.note ?? null,
-          createdById: auth.staffId,
-        },
-        include: appointmentInclude,
+      const a = await this.bookInTx(tx, auth.clinicId, {
+        ...input,
+        startAt: new Date(input.startAt),
+        createdById: auth.staffId,
       });
       await this.audit.log(tx, auth, meta, 'appointment.create', {
         resourceType: 'Appointment',

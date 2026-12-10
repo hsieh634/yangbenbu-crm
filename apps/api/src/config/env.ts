@@ -16,6 +16,8 @@ const envSchema = z.object({
   SESSION_IDLE_MINUTES: z.coerce.number().int().positive().default(30),
   /** Session 最長有效時間（小時），閒置未逾時也必須重新登入 */
   SESSION_ABSOLUTE_HOURS: z.coerce.number().int().positive().default(12),
+  /** 對外網址（LINE 訊息中的連結；設定 LIFF 後改用 liff.line.me 網址） */
+  PUBLIC_APP_URL: z.string().default('http://localhost:3100'),
   /** 公開示範站：停用會影響其他訪客的操作（例如替示範帳號啟用兩步驟驗證） */
   DEMO_MODE: bool,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -25,7 +27,11 @@ export type Env = z.infer<typeof envSchema>;
 
 let cached: Env | undefined;
 export function env(): Env {
-  cached ??= envSchema.parse(process.env);
+  cached ??= envSchema.parse({
+    ...process.env,
+    // Render 會自動提供服務網址，公開示範站不必另外設定
+    PUBLIC_APP_URL: process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL,
+  });
   return cached;
 }
 

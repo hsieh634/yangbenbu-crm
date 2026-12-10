@@ -8,6 +8,8 @@ export interface AuditEntry {
   clinicId: string | null;
   actorStaffId?: string | null;
   actorRole?: Role | null;
+  /** 病患本人在 LINE 病患端的操作 */
+  actorPatientId?: string | null;
   action: string;
   resourceType?: string;
   resourceId?: string;
@@ -28,6 +30,7 @@ export class AuditService {
       clinicId: e.clinicId,
       actorStaffId: e.actorStaffId ?? null,
       actorRole: e.actorRole ?? null,
+      actorPatientId: e.actorPatientId ?? null,
       action: e.action,
       resourceType: e.resourceType ?? null,
       resourceId: e.resourceId ?? null,
@@ -132,6 +135,7 @@ export class AuditService {
           ? { id: r.actorStaffId, name: names.get(r.actorStaffId) ?? '（已刪除）' }
           : null,
         actorRole: r.actorRole,
+        byPatient: !!r.actorPatientId,
         action: r.action,
         resourceType: r.resourceType,
         resourceId: r.resourceId,

@@ -40,6 +40,10 @@ export const CARE_PLAN_TEMPLATES: {
       dietDo: ['晚餐清淡、七分飽', '可適量食用百合、蓮子'],
       dietAvoid: ['睡前 4 小時避免咖啡與濃茶', '少吃辛辣、油炸'],
       lifestyle: ['每天固定時間起床，假日也一樣', '睡前一小時不使用手機', '每天溫水泡腳 15 分鐘'],
+      acupressure: [
+        '神門穴：手腕橫紋小指側的凹陷處，睡前按壓 2–3 分鐘',
+        '內關穴：手腕橫紋上三指寬、兩條筋之間，按壓至微微痠脹',
+      ],
       followUps: [
         { dayOffset: 3, title: '開始調理第 3 天：了解睡眠狀況', channel: 'PHONE' },
         { dayOffset: 14, title: '第 2 週：回顧睡眠紀錄', channel: 'LINE' },
@@ -59,6 +63,7 @@ export const CARE_PLAN_TEMPLATES: {
       dietDo: ['每餐先吃蔬菜，再吃蛋白質，最後吃澱粉', '每天喝水 2000 ml 以上'],
       dietAvoid: ['含糖飲料', '宵夜'],
       lifestyle: ['每週運動 3 次、每次 30 分鐘以上', '每天步行 7000 步'],
+      acupressure: ['足三里：膝蓋外側下方四指寬，飯後按壓 3 分鐘幫助消化'],
       followUps: [
         { dayOffset: 7, title: '第 1 週：飲食調整狀況', channel: 'LINE' },
         { dayOffset: 21, title: '第 3 週：體重與飲食紀錄回顧', channel: 'PHONE' },
@@ -78,6 +83,7 @@ export const CARE_PLAN_TEMPLATES: {
       dietDo: ['溫補飲食（傷口癒合後）', '多喝溫開水'],
       dietAvoid: ['生冷寒涼食物', '冰飲'],
       lifestyle: ['充分休息，避免提重物', '注意保暖'],
+      acupressure: ['三陰交：內踝尖上四指寬、脛骨後緣，輕柔按壓（孕期禁用）'],
       followUps: [
         { dayOffset: 7, title: '第 1 週：哺乳與睡眠狀況', channel: 'PHONE' },
         { dayOffset: 21, title: '第 3 週：體力恢復狀況', channel: 'PHONE' },
@@ -462,5 +468,91 @@ export async function settleDemoTasks(
       });
     }
     // 其餘維持逾期，讓「逾期」清單有內容
+  }
+}
+
+/**
+ * LINE 示範資料：
+ * - 示範站「模擬 LINE 登入（已綁定）」對應的 LINE 帳號，綁定到一位資料最完整的病患
+ *   （有執行中的調理方案、體質問卷、療程），並給他一份待填的生活型態問卷
+ * - 約三成病患已綁定 LINE（推播提醒的對象）
+ */
+export async function ensureDemoLine(tx: TenantTx, slug: string, lineUserId: string, rng: Rng) {
+  if ((await tx.lineBinding.count()) > 0) return;
+  // 優先選資料最完整的病患：使用中的調理方案、填過問卷、療程還有剩餘堂數（病患端首頁才有內容）
+  const candidates = await tx.patient.findMany({
+    where: {
+      deletedAt: null,
+      carePlans: { some: { status: 'ACTIVE' } },
+      responses: { some: {} },
+    },
+    include: {
+      packages: {
+        where: { expiresOn: { gt: new Date(Date.now() + 30 * 86_400_000) } },
+        include: { usages: { select: { quantity: true } } },
+      },
+    },
+    orderBy: { chartNo: 'asc' },
+  });
+  const rich =
+    candidates.find((c) =>
+      c.packages.some((k) => k.totalSessions - k.usages.reduce((n, u) => n + u.quantity, 0) >= 2),
+    ) ?? candidates[0];
+  const persona =
+    rich ??
+    (await tx.patient.findFirst({ where: { deletedAt: null }, orderBy: { chartNo: 'asc' } }));
+  if (!persona) return;
+  await tx.lineBinding.create({
+    data: { lineUserId, patientId: persona.id, displayName: '示範病患', consentAt: new Date() },
+  });
+  const lifestyle = await tx.questionnaireTemplate.findFirst({ where: { code: 'LIFESTYLE' } });
+  const pending =
+    lifestyle &&
+    (await tx.questionnaireInvite.count({
+      where: { patientId: persona.id, templateId: lifestyle.id, status: 'PENDING' },
+    }));
+  if (lifestyle && !pending) {
+    await tx.questionnaireInvite.create({
+      data: {
+        patientId: persona.id,
+        templateId: lifestyle.id,
+        expiresAt: new Date(Date.now() + 14 * 86_400_000),
+      },
+    });
+  }
+  const others = await tx.patient.findMany({
+    where: { deletedAt: null, id: { not: persona.id } },
+    select: { id: true, chartNo: true },
+    orderBy: { chartNo: 'asc' },
+  });
+  const data = others
+    .filter(() => rng() < 0.3)
+    .map((p) => ({
+      lineUserId: `Udemo-${slug}-${p.chartNo}`,
+      patientId: p.id,
+      consentAt: new Date(),
+    }));
+  if (data.length) await tx.lineBinding.createMany({ data });
+}
+
+/**
+ * 示範病患（LINE 模擬登入的帳號）最多只保留 1 筆系統產生的未來預約，
+ * 讓試用者一定能體驗線上預約（線上最多保留 3 筆）。試用者自己預約的不動。
+ */
+export async function trimDemoPersonaAppointments(tx: TenantTx, lineUserId: string, now: Date) {
+  const binding = await tx.lineBinding.findFirst({ where: { lineUserId, unboundAt: null } });
+  if (!binding) return;
+  const future = await tx.appointment.findMany({
+    where: {
+      patientId: binding.patientId,
+      isDemo: true,
+      startAt: { gt: now },
+      status: { in: ['BOOKED', 'CONFIRMED'] },
+    },
+    orderBy: { startAt: 'asc' },
+    select: { id: true },
+  });
+  if (future.length > 1) {
+    await tx.appointment.deleteMany({ where: { id: { in: future.slice(1).map((a) => a.id) } } });
   }
 }

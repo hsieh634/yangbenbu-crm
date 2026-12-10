@@ -38,6 +38,8 @@ const contentFields = {
   dietDo: textList,
   dietAvoid: textList,
   lifestyle: textList,
+  /** 穴位按摩說明（病患在 LINE 看得到），例如「神門穴：手腕橫紋尺側凹陷處，按壓 3 分鐘」 */
+  acupressure: textList,
   followUps: z.array(followUpNodeSchema).max(30),
   /** 每次就診完成後第幾天產生關懷任務；不設定則不產生 */
   afterVisitDays: z.number().int().min(1).max(30).nullable(),
@@ -50,6 +52,7 @@ export const carePlanContentSchema = z.object({
   dietDo: contentFields.dietDo.default([]),
   dietAvoid: contentFields.dietAvoid.default([]),
   lifestyle: contentFields.lifestyle.default([]),
+  acupressure: contentFields.acupressure.default([]),
   followUps: contentFields.followUps.default([]),
   afterVisitDays: contentFields.afterVisitDays.default(null),
 });

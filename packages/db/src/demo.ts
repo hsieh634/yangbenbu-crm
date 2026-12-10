@@ -23,11 +23,19 @@ import {
   weekdayOf,
   zonedDateTime,
   CONSENT_VERSION,
+  demoBoundLineUserId,
   DEFAULT_TIMEZONE,
 } from '@yangbenbu/shared';
-import { ensureHealthCatalog, seedHealthHistory, settleDemoTasks } from './demo-health';
+import {
+  ensureDemoLine,
+  trimDemoPersonaAppointments,
+  ensureHealthCatalog,
+  seedHealthHistory,
+  settleDemoTasks,
+} from './demo-health';
 import { encryptField, hashField } from './field-crypto';
 import { createAfterVisitTask, createPackageReminders } from './follow-ups';
+import { queueDailyReminders } from './line';
 import { hashPassword } from './password';
 import { withTenant, type TenantTx } from './tenant';
 
@@ -735,7 +743,22 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
     );
   }
   log(`診所 ${DEMO_CLINICS.length} 家、員工 ${DEMO_STAFF.length} 位、病患與診所設定完成`);
-  if (opts.mode === 'minimal') return;
+  const bindDemoLine = async () => {
+    for (const c of DEMO_CLINICS) {
+      await withTenant(prisma, clinicIds.get(c.slug)!, (tx) =>
+        ensureDemoLine(
+          tx,
+          c.slug,
+          demoBoundLineUserId(c.slug),
+          mulberry32(hashString(`${c.slug}:line`)),
+        ),
+      );
+    }
+  };
+  if (opts.mode === 'minimal') {
+    await bindDemoLine();
+    return;
+  }
 
   for (const c of DEMO_CLINICS) {
     const ctx = await loadClinicCtx(prisma, c.slug);
@@ -789,6 +812,7 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
       log(`${c.slug}：已產生 ${historyDays} 天的歷史就診`);
     }
   }
+  await bindDemoLine();
   await runDemoTick(prisma, now);
   log('今天起一週的示範預約完成');
 }
@@ -839,6 +863,9 @@ export async function runDemoTick(
       ctx.id,
       async (tx) => {
         await createPackageReminders(tx, today);
+        // LINE 提醒（示範模式由 Worker 記錄為「模擬送出」）
+        await trimDemoPersonaAppointments(tx, demoBoundLineUserId(c.slug), now);
+        await queueDailyReminders(tx, { today, tz: ctx.tz, clinicName: exists.name });
         await settleDemoTasks(
           tx,
           today,

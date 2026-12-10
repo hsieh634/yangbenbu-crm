@@ -7,6 +7,7 @@ const LOCKABLE = [
   'patient',
   'care_plan',
   'follow_up_task',
+  'questionnaire_invite',
 ] as const;
 type Lockable = (typeof LOCKABLE)[number];
 

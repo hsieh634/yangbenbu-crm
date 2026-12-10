@@ -9,6 +9,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         'h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-muted/70',
         'focus:border-jade-500 focus:outline-none focus:ring-2 focus:ring-jade-100',
         'aria-invalid:border-danger aria-invalid:ring-danger-soft',
+        'disabled:cursor-not-allowed disabled:bg-paper disabled:text-ink-muted',
         className,
       )}
       {...props}

@@ -22,6 +22,7 @@ import { useState, type ReactNode } from 'react';
 import { TaskList } from '@/components/follow-ups/task-list';
 import { CarePlansPanel } from '@/components/patients/care-plans-panel';
 import { DispensesPanel } from '@/components/patients/dispenses-panel';
+import { LineCard } from '@/components/patients/line-card';
 import { ObservationsPanel } from '@/components/patients/observations-panel';
 import { PackagesPanel } from '@/components/patients/packages-panel';
 import { QuestionnairesPanel } from '@/components/patients/questionnaires-panel';
@@ -217,6 +218,8 @@ function Overview({ p }: { p: PatientDetail }) {
           </CardContent>
         </Card>
 
+        <LineCard patientId={p.id} />
+
         {can('appointment:read') && (
           <Card>
             <CardHeader>
@@ -363,7 +366,7 @@ function AuditTrail({ patientId }: { patientId: string }) {
                 {formatDateTime(e.createdAt)}
               </Td>
               <Td>
-                {e.actor?.name ?? '系統'}
+                {e.actor?.name ?? (e.byPatient ? '病患本人（LINE）' : '系統')}
                 {e.actorRole && (
                   <span className="ml-1 text-xs text-ink-muted">
                     {ROLE_LABELS[e.actorRole as Role]}

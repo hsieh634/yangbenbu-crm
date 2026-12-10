@@ -7,8 +7,23 @@ import { ApiError } from '@/lib/api';
 
 /** Session 逾時（閒置 30 分鐘）時，任何 API 收到 401 都導回登入頁 */
 function handleAuthError(err: unknown) {
-  if (!(err instanceof ApiError) || err.status !== 401) return;
+  if (!(err instanceof ApiError)) return;
   const path = window.location.pathname;
+  // 病患端（LINE）：未登入回到診所入口；尚未綁定則前往綁定頁
+  const liff = /^\/liff\/([a-z0-9-]+)(\/.*)?$/.exec(path);
+  if (liff) {
+    const [, slug, sub] = liff;
+    // 整頁重新載入：清掉記憶體中的病患資料
+    if (err.status === 401 && sub) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = `/liff/${slug}?from=${encodeURIComponent(sub)}`;
+    } else if (err.code === 'NOT_BOUND' && sub !== '/bind') {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = `/liff/${slug}/bind`;
+    }
+    return;
+  }
+  if (err.status !== 401) return;
   if (path.startsWith('/login')) return;
   const target = err.code === 'MFA_REQUIRED' ? '/login/mfa' : '/login';
   // 刻意整頁重新載入而非 router.push：清掉記憶體中所有病患資料與查詢快取

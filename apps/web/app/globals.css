@@ -45,3 +45,8 @@ body {
   outline: 2px solid var(--color-jade-500);
   outline-offset: 2px;
 }
+
+/* 病患端有底部分頁列時，提示訊息顯示在分頁列上方 */
+body:has([data-tab-bar]) [data-toast-region] {
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+}
