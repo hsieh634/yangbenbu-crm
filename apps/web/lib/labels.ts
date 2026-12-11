@@ -88,6 +88,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'security_alert.acknowledge': '確認安全告警',
   'security_alert.test_notify': '傳送告警測試通知',
   'settings.alert_notify.update': '修改告警通知設定',
+  'staff.role.update': '變更員工角色',
+  'role.custom.create': '新增自訂角色',
+  'role.custom.update': '修改自訂角色',
+  'role.custom.delete': '刪除自訂角色',
 };
 
 export const FIELD_LABELS: Record<string, string> = {

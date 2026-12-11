@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ROLE_LABELS, type MeResponse } from '@yangbenbu/shared';
+import type { MeResponse } from '@yangbenbu/shared';
 import { Building2, LogOut, Menu } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
@@ -69,7 +69,7 @@ export function Topbar({ me, onMenu }: { me: MeResponse; onMenu: () => void }) {
           <div className="text-sm font-medium leading-tight">{me.staff.name}</div>
           <div className="text-xs text-ink-muted">{me.staff.email}</div>
         </div>
-        <Badge tone="jade">{ROLE_LABELS[me.role]}</Badge>
+        <Badge tone="jade">{me.roleName}</Badge>
         <Button
           variant="ghost"
           size="icon"
