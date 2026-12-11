@@ -84,6 +84,7 @@ describe('HIS 預約匯入', () => {
   });
 
   it('匯入後出現在預約中（來源標示 HIS 匯入）；重複匯入不會重複建立', async () => {
+    const startedAt = new Date();
     const res = await admin('POST', '/imports/appointments', { csv: file });
     expect(res.body).toEqual({ created: 3, skipped: 1, failed: 4 });
     const rows = await withTenant(db, yangbenId, (tx) =>
@@ -114,7 +115,8 @@ describe('HIS 預約匯入', () => {
 
     const audit = await withTenant(db, yangbenId, (tx) =>
       tx.auditLog.findFirst({
-        where: { action: 'appointment.import' },
+        // 其他測試檔（例如 HIS 資料夾同步）也會寫入匯入稽核，只看本測試之後的第一筆
+        where: { action: 'appointment.import', createdAt: { gte: startedAt } },
         orderBy: { createdAt: 'asc' },
       }),
     );

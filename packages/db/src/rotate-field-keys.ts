@@ -23,6 +23,7 @@ interface Target {
 export const ENCRYPTED_COLUMNS: readonly Target[] = [
   { table: 'clinic', column: 'line_channel_secret_enc', tenant: false },
   { table: 'clinic', column: 'line_access_token_enc', tenant: false },
+  { table: 'clinic', column: 'alert_webhook_url_enc', tenant: false },
   { table: 'staff', column: 'totp_secret_enc', tenant: false },
   { table: 'patient', column: 'national_id_enc', tenant: true },
   { table: 'patient', column: 'allergies_enc', tenant: true },
@@ -33,6 +34,7 @@ export const ENCRYPTED_COLUMNS: readonly Target[] = [
   { table: 'care_plan', column: 'content_enc', tenant: true },
   { table: 'care_contact', column: 'note_enc', tenant: true },
   { table: 'outbound_message', column: 'body_enc', tenant: true },
+  { table: 'bulk_export_file', column: 'content_enc', tenant: true },
 ];
 
 export interface RotationResult {
