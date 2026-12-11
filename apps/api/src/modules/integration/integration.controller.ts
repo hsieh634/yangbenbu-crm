@@ -36,7 +36,8 @@ import { env } from '../../config/env';
 import { ZodPipe } from '../../common/zod-validation.pipe';
 import { AuditService } from '../audit/audit.service';
 import { ApiKeyService } from '../auth/api-key.service';
-import { fhirBaseUrl } from '../fhir/fhir.controller';
+import { BulkExportService } from '../fhir/bulk-export.service';
+import { fhirBaseUrl } from '../fhir/fhir-base-url';
 import { FhirService } from '../fhir/fhir.service';
 import { ImportsService } from './imports.service';
 import { RecordImportsService } from './record-imports.service';
@@ -63,6 +64,7 @@ export class IntegrationController {
     private readonly fhir: FhirService,
     private readonly imports: ImportsService,
     private readonly recordImports: RecordImportsService,
+    private readonly bulk: BulkExportService,
   ) {}
 
   // ── API 金鑰 ─────────────────────────────────────────────────────
@@ -218,6 +220,13 @@ export class IntegrationController {
       .header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`)
       .header('content-disposition', `attachment; filename="yangbenbu-fhir-${day}.json"`);
     return bundle;
+  }
+
+  /** 自己申請過的 Bulk Data 匯出（後台畫面顯示進度與下載連結） */
+  @Get('integration/bulk-exports')
+  @RequirePermissions('data:export')
+  bulkExports(@CurrentAuth() auth: AuthContext) {
+    return this.bulk.list(auth, (jobId, type) => `/api/v1/fhir/bulk-files/${jobId}/${type}.ndjson`);
   }
 
   // ── HIS 病患名單匯入 ──────────────────────────────────────────────

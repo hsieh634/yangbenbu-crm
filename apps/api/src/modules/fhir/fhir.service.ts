@@ -117,6 +117,7 @@ export class FhirService {
       software: { name: '養本簿 CRM' },
       implementation: { description: '養本簿 FHIR 唯讀 API', url: baseUrl },
       fhirVersion: FHIR_VERSION,
+      instantiates: ['http://hl7.org/fhir/uv/bulkdata/CapabilityStatement/bulk-data'],
       format: ['json'],
       implementationGuide: [
         'https://twcore.mohw.gov.tw/ig/twcore/ImplementationGuide/tw.gov.mohw.twcore',
@@ -128,6 +129,12 @@ export class FhirService {
             description:
               '以診所管理者建立的 API 金鑰呼叫：Authorization: Bearer ybk_...（唯讀，不含完整身分證字號）',
           },
+          operation: [
+            {
+              name: 'export',
+              definition: 'http://hl7.org/fhir/uv/bulkdata/OperationDefinition/export',
+            },
+          ],
           resource: (Object.keys(FHIR_RESOURCES) as FhirResourceType[]).map((type) => ({
             type,
             supportedProfile: PROFILE_OF[type] ? [PROFILE_OF[type]] : undefined,
@@ -344,6 +351,38 @@ export class FhirService {
         },
       });
       return bundle('collection', baseUrl, [...patientResources, ...resources]);
+    });
+  }
+
+  /**
+   * Bulk Data 匯出用：依權限收集全診所的資源（不寫稽核，由呼叫端在申請與下載時記錄）。
+   * 欄位範圍與全診所匯出相同：具 patient:read_national_id 時才輸出完整身分證字號。
+   */
+  async bulkResources(auth: AuthContext, baseUrl: string): Promise<FhirResource[]> {
+    const clinic = await this.clinic(auth);
+    return this.prisma.tenant(auth.clinicId, async (tx) => {
+      const patients = auth.permissions.has('patient:read')
+        ? await tx.patient.findMany({ where: { deletedAt: null }, orderBy: { chartNo: 'asc' } })
+        : [];
+      const { resources } = await this.collect(
+        tx,
+        auth,
+        clinic,
+        patients.map((p) => p.id),
+        baseUrl,
+      );
+      return [
+        ...patients.map((p) => toFhirPatient(p, clinic, this.patientView(auth, p.nationalIdEnc))),
+        ...resources,
+      ];
+    });
+  }
+
+  /** 可以匯出的資源類型（依權限） */
+  exportableTypes(auth: AuthContext): FhirResourceType[] {
+    return (Object.keys(FHIR_RESOURCES) as FhirResourceType[]).filter((t) => {
+      const required = FHIR_RESOURCES[t];
+      return !required || auth.permissions.has(required);
     });
   }
 

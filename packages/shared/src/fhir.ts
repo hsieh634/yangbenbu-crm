@@ -152,3 +152,29 @@ export interface ApiKeyCreated extends ApiKeyItem {
   /** 完整金鑰只在建立時回傳一次 */
   key: string;
 }
+
+// ── FHIR Bulk Data（$export）─────────────────────────────────────────
+export const FHIR_NDJSON_CONTENT_TYPE = 'application/fhir+ndjson';
+/** 匯出檔保留時間 */
+export const BULK_EXPORT_TTL_HOURS = 24;
+
+export type BulkExportStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export const BULK_EXPORT_STATUS_LABELS: Record<BulkExportStatus, string> = {
+  QUEUED: '排隊中',
+  RUNNING: '產生中',
+  COMPLETED: '完成',
+  FAILED: '失敗',
+  CANCELLED: '已取消',
+};
+
+export interface BulkExportJobItem {
+  id: string;
+  status: BulkExportStatus;
+  types: string[];
+  since: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  expiresAt: string;
+  error: string | null;
+  files: { type: string; count: number; url: string }[];
+}

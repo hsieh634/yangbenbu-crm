@@ -161,6 +161,14 @@ enum AlertChannel {
   WEBHOOK
 }
 
+enum BulkExportStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
 enum SecurityAlertStatus {
   OPEN
   ACKNOWLEDGED
@@ -198,6 +206,7 @@ model Clinic {
   apiKeys            ApiKey[]
   securityAlerts     SecurityAlert[]
   alertNotifications AlertNotification[]
+  bulkExportJobs     BulkExportJob[]
 
   @@map("clinic")
 }
@@ -992,4 +1001,48 @@ model AlertNotification {
   @@index([status, nextAttemptAt])
   @@index([clinicId, createdAt(sort: Desc)])
   @@map("alert_notification")
+}
+
+/// FHIR Bulk Data 非同步匯出（$export）。申請後在背景產生 NDJSON，24 小時後自動刪除。
+model BulkExportJob {
+  clinicId      String           @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id            String           @id @default(uuid(7)) @db.Uuid
+  status        BulkExportStatus @default(QUEUED)
+  /// 申請者（以 API 金鑰申請時為金鑰建立者）；只有同一個申請者能查詢與下載
+  requestedById String           @map("requested_by_id") @db.Uuid
+  apiKeyId      String?          @map("api_key_id") @db.Uuid
+  apiKeyName    String?          @map("api_key_name")
+  /// 申請當下的角色與權限（背景產生檔案時依此過濾欄位）
+  role          Role
+  permissions   String[]
+  /// 要匯出的資源類型；空陣列代表全部
+  types         String[]
+  since         DateTime?
+  requestUrl    String           @map("request_url")
+  error         String?
+  createdAt     DateTime         @default(now()) @map("created_at")
+  startedAt     DateTime?        @map("started_at")
+  completedAt   DateTime?        @map("completed_at")
+  expiresAt     DateTime         @map("expires_at")
+
+  clinic Clinic           @relation(fields: [clinicId], references: [id])
+  files  BulkExportFile[]
+
+  @@index([clinicId, requestedById, createdAt(sort: Desc)])
+  @@index([status])
+  @@map("bulk_export_job")
+}
+
+/// 匯出檔（每種資源一個 NDJSON；含個資，加密儲存）
+model BulkExportFile {
+  clinicId   String        @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id         String        @id @default(uuid(7)) @db.Uuid
+  jobId      String        @map("job_id") @db.Uuid
+  type       String
+  count      Int
+  contentEnc String        @map("content_enc")
+  job        BulkExportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, type])
+  @@map("bulk_export_file")
 }

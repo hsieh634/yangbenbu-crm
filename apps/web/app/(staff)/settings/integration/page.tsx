@@ -16,6 +16,7 @@ import {
 } from '@yangbenbu/shared';
 import { Copy, Download, ExternalLink, FileUp, KeyRound, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import { BulkExportSection } from '@/components/integration/bulk-export-section';
 import {
   HIS_SYNC_SCRIPT_URL,
   HisSyncCard,
@@ -109,6 +110,7 @@ function FhirCard() {
         <p className="text-xs text-ink-muted">
           全診所匯出用於備份或更換系統，會包含完整身分證字號，並寫入稽核紀錄。
         </p>
+        {can('data:export') && <BulkExportSection />}
       </CardContent>
     </Card>
   );
