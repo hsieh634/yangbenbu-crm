@@ -913,14 +913,21 @@ async function progressDay(tx: TenantTx, ctx: ClinicCtx, date: string, now: Date
  */
 /**
  * 公開示範站的試用者資料保留 24 小時：撤銷試用者建立的 API 金鑰，
- * 刪除 HIS 匯入的病患（病歷號與身分證字號一併釋出，下一位試用者可以再匯入同一份範例檔）。
+ * 刪除 HIS 匯入的病患（病歷號與身分證字號一併釋出，下一位試用者可以再匯入同一份範例檔），
+ * 取消匯入的預約、作廢匯入的領藥紀錄。
  */
 export async function cleanupDemoVisitorData(
   prisma: PrismaClient,
   clinicId: string,
   now: Date,
-): Promise<{ revokedKeys: number; removedPatients: number }> {
+): Promise<{
+  revokedKeys: number;
+  removedPatients: number;
+  removedAppointments: number;
+  voidedDispenses: number;
+}> {
   const before = new Date(now.getTime() - DEMO_VISITOR_DATA_TTL_HOURS * 3_600_000);
+  let imported = { removedAppointments: 0, voidedDispenses: 0 };
   const { count: revokedKeys } = await prisma.apiKey.updateMany({
     where: { clinicId, revokedAt: null, createdAt: { lt: before } },
     data: { revokedAt: now },
@@ -953,6 +960,21 @@ export async function cleanupDemoVisitorData(
         data: { status: 'CANCELLED', cancelReason: '病患資料已刪除', cancelledAt: now },
       });
     }
+    // 試用者從 HIS 匯入的預約與領藥紀錄
+    const { count: removedAppointments } = await tx.appointment.updateMany({
+      where: {
+        source: 'HIS_IMPORT',
+        status: { in: ['BOOKED', 'CONFIRMED'] },
+        createdAt: { lt: before },
+      },
+      data: { status: 'CANCELLED', cancelReason: '示範站試用資料已清除', cancelledAt: now },
+    });
+    const { count: voidedDispenses } = await tx.medicationDispense.updateMany({
+      where: { isImported: true, voidedAt: null, createdAt: { lt: before } },
+      data: { voidedAt: now, voidReason: '示範站試用資料已清除' },
+    });
+    imported = { removedAppointments, voidedDispenses };
+
     // 試用者確認過的示範告警重新打開，下一位試用者仍看得到「待處理」的範例；
     // 以來源 IP 辨認示範告警，試用者自己觸發的告警照常保留確認結果
     await tx.securityAlert.updateMany({
@@ -966,7 +988,7 @@ export async function cleanupDemoVisitorData(
     });
     return rows.length;
   });
-  return { revokedKeys, removedPatients };
+  return { revokedKeys, removedPatients, ...imported };
 }
 
 export async function runDemoTick(

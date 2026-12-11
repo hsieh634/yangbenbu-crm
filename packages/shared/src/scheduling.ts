@@ -2,13 +2,16 @@ import { z } from 'zod';
 import { isoDateSchema, optionalText, uuidSchema, type StaffRef } from './schemas';
 import { APPOINTMENT_STATUSES, type AppointmentStatus } from './visit-status';
 
+/** 手動建立預約時可選的來源 */
 export const APPOINTMENT_SOURCES = ['FRONT_DESK', 'PHONE', 'LINE', 'WALK_IN'] as const;
-export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number];
+/** HIS_IMPORT 只由 HIS 匯入產生 */
+export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number] | 'HIS_IMPORT';
 export const APPOINTMENT_SOURCE_LABELS: Record<AppointmentSource, string> = {
   FRONT_DESK: '櫃檯',
   PHONE: '電話',
   LINE: 'LINE',
   WALK_IN: '現場',
+  HIS_IMPORT: 'HIS 匯入',
 };
 
 export const availabilityQuerySchema = z.object({

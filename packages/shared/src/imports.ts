@@ -132,16 +132,19 @@ export function parseCsv(text: string): string[][] {
 const normalizeHeader = (h: string) => h.toLowerCase().replace(/[\s_()（）*]/g, '');
 
 /** 依欄位名稱對應到匯入欄位；同一欄位對到多個標題時取別名順序較前者（例如手機優先於電話） */
-export function mapImportHeaders(headers: string[]): {
-  mapping: Partial<Record<ImportColumn, number>>;
+export function mapImportHeaders<C extends string = ImportColumn>(
+  headers: string[],
+  columns: Record<C, { aliases: readonly string[] }> = IMPORT_COLUMNS as unknown as Record<
+    C,
+    { aliases: readonly string[] }
+  >,
+): {
+  mapping: Partial<Record<C, number>>;
   unmapped: string[];
 } {
-  const mapping: Partial<Record<ImportColumn, number>> = {};
+  const mapping: Partial<Record<C, number>> = {};
   const used = new Set<number>();
-  for (const [col, spec] of Object.entries(IMPORT_COLUMNS) as [
-    ImportColumn,
-    (typeof IMPORT_COLUMNS)[ImportColumn],
-  ][]) {
+  for (const [col, spec] of Object.entries(columns) as [C, { aliases: readonly string[] }][]) {
     for (const alias of spec.aliases) {
       const idx = headers.findIndex((h, i) => !used.has(i) && normalizeHeader(h) === alias);
       if (idx >= 0) {

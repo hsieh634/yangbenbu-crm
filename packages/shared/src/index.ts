@@ -19,3 +19,4 @@ export * from './me';
 export * from './fhir';
 export * from './imports';
 export * from './security';
+export * from './record-imports';

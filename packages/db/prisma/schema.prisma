@@ -53,6 +53,8 @@ enum AppointmentSource {
   PHONE
   LINE
   WALK_IN
+  /// 從 HIS 匯出的 CSV 匯入
+  HIS_IMPORT
 }
 
 /// 就診狀態（今日看板的欄位）。「已預約」是尚未報到的預約，不是就診單的狀態。
@@ -646,6 +648,8 @@ model MedicationDispense {
   nextEligibleOn DateTime  @map("next_eligible_on") @db.Date
   hisRxNo        String?   @map("his_rx_no")
   note           String?
+  /// 從 HIS 匯出的 CSV 匯入
+  isImported     Boolean   @default(false) @map("is_imported")
   createdById    String?   @map("created_by_id") @db.Uuid
   createdAt      DateTime  @default(now()) @map("created_at")
   voidedAt       DateTime? @map("voided_at")

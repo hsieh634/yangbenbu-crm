@@ -13,6 +13,7 @@ import {
 } from '@yangbenbu/shared';
 import { Copy, Download, ExternalLink, FileUp, KeyRound, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import { RecordImportCard } from '@/components/integration/record-import-card';
 import { RequirePermission } from '@/components/shell/guards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,7 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, api } from '@/lib/api';
 import { useCan } from '@/lib/auth';
+import { readCsv } from '@/lib/csv';
 import { formatDateTime } from '@/lib/utils';
 
 function useCopy() {
@@ -303,7 +305,7 @@ function ApiKeysCard() {
             <tr>
               <Th>名稱</Th>
               <Th>金鑰</Th>
-              <Th>來源 IP</Th>
+              <Th className="whitespace-nowrap">來源 IP</Th>
               <Th>建立</Th>
               <Th>最後使用</Th>
               <Th className="w-0" />
@@ -318,17 +320,23 @@ function ApiKeysCard() {
                 <Td>
                   <code className="text-xs">{k.prefix}…</code>
                 </Td>
-                <Td className="text-xs">
+                <Td className="min-w-28 text-xs">
                   {k.allowedIps.length ? (
-                    <span className="font-mono">{k.allowedIps.join('、')}</span>
+                    <span className="block font-mono">
+                      {k.allowedIps.map((ip) => (
+                        <span key={ip} className="block whitespace-nowrap">
+                          {ip}
+                        </span>
+                      ))}
+                    </span>
                   ) : (
-                    <span className="text-ink-muted">不限制</span>
+                    <span className="whitespace-nowrap text-ink-muted">不限制</span>
                   )}
                   {!k.revokedAt && (
                     <button
                       type="button"
                       onClick={() => setEditing(k)}
-                      className="ml-2 whitespace-nowrap text-jade-700 hover:underline"
+                      className="whitespace-nowrap text-jade-700 hover:underline [&:not(:first-child)]:ml-2"
                     >
                       修改
                     </button>
@@ -398,17 +406,6 @@ const ACTION_LABEL: Record<ImportRowAction, string> = {
   error: '錯誤',
 };
 const ACTION_TONE = { create: 'jade', update: 'ochre', skip: 'neutral', error: 'danger' } as const;
-
-/** HIS 匯出的 CSV 常是 Big5（Excel 另存 CSV 的預設），自動判斷：UTF-8 解不開就改用 Big5 */
-async function readCsv(file: File, encoding: 'auto' | 'utf-8' | 'big5'): Promise<string> {
-  const buf = await file.arrayBuffer();
-  if (encoding !== 'auto') return new TextDecoder(encoding).decode(buf);
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
-  } catch {
-    return new TextDecoder('big5').decode(buf);
-  }
-}
 
 function ImportCard() {
   const qc = useQueryClient();
@@ -636,12 +633,12 @@ export default function IntegrationPage() {
     <RequirePermission permission="integration:manage">
       <PageHeader
         title="資料介接"
-        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單匯入。"
+        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單、預約與領藥紀錄匯入。"
       />
       <div className="space-y-6">
         {options.data?.demoMode && (
           <Alert className="bg-ochre-100 text-ochre-700">
-            示範站：所有試用者共用資料。您建立的 API 金鑰與匯入的病患保留{' '}
+            示範站：所有試用者共用資料。您建立的 API 金鑰與匯入的資料保留{' '}
             {DEMO_VISITOR_DATA_TTL_HOURS} 小時後自動清除，每次最多匯入 {IMPORT_LIMITS.demoMaxRows}{' '}
             筆。
           </Alert>
@@ -651,6 +648,7 @@ export default function IntegrationPage() {
           <ApiKeysCard />
         </div>
         {can('data:import') && <ImportCard />}
+        {can('data:import') && <RecordImportCard />}
       </div>
     </RequirePermission>
   );

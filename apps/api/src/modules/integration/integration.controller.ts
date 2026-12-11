@@ -5,9 +5,11 @@ import {
   Delete,
   Get,
   HttpCode,
+  Injectable,
   NotFoundException,
   Param,
   Patch,
+  type PipeTransform,
   Post,
   Res,
 } from '@nestjs/common';
@@ -15,7 +17,10 @@ import {
   type ApiKeyCreated,
   type ApiKeyItem,
   FHIR_CONTENT_TYPE,
+  RECORD_IMPORT_KINDS,
+  type RecordImportKind,
   apiKeyCreateSchema,
+  recordImportRequestSchema,
   apiKeyUpdateSchema,
   patientImportRequestSchema,
 } from '@yangbenbu/shared';
@@ -32,6 +37,17 @@ import { ApiKeyService } from '../auth/api-key.service';
 import { fhirBaseUrl } from '../fhir/fhir.controller';
 import { FhirService } from '../fhir/fhir.service';
 import { ImportsService } from './imports.service';
+import { RecordImportsService } from './record-imports.service';
+
+/** 只接受 appointments、medications（patients 有自己的端點） */
+@Injectable()
+class RecordKindPipe implements PipeTransform<string, RecordImportKind> {
+  transform(value: string): RecordImportKind {
+    if ((RECORD_IMPORT_KINDS as readonly string[]).includes(value))
+      return value as RecordImportKind;
+    throw new NotFoundException({ code: 'NOT_FOUND', message: '不支援的匯入類型' });
+  }
+}
 
 /** 每家診所同時有效的金鑰上限（每個介接對象一把即可） */
 const MAX_ACTIVE_KEYS = 10;
@@ -44,6 +60,7 @@ export class IntegrationController {
     private readonly apiKeys: ApiKeyService,
     private readonly fhir: FhirService,
     private readonly imports: ImportsService,
+    private readonly recordImports: RecordImportsService,
   ) {}
 
   // ── API 金鑰 ─────────────────────────────────────────────────────
@@ -204,5 +221,29 @@ export class IntegrationController {
     body: z.output<typeof patientImportRequestSchema>,
   ) {
     return this.imports.import(auth, meta, body.csv, body.updateExisting);
+  }
+
+  // ── HIS 預約與領藥紀錄匯入 ────────────────────────────────────────
+  @Post('imports/:kind/preview')
+  @HttpCode(200)
+  @RequirePermissions('data:import')
+  previewRecords(
+    @CurrentAuth() auth: AuthContext,
+    @Param('kind', RecordKindPipe) kind: RecordImportKind,
+    @Body(new ZodPipe(recordImportRequestSchema)) body: z.output<typeof recordImportRequestSchema>,
+  ) {
+    return this.recordImports.preview(auth, kind, body.csv);
+  }
+
+  @Post('imports/:kind')
+  @HttpCode(200)
+  @RequirePermissions('data:import')
+  importRecords(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Param('kind', RecordKindPipe) kind: RecordImportKind,
+    @Body(new ZodPipe(recordImportRequestSchema)) body: z.output<typeof recordImportRequestSchema>,
+  ) {
+    return this.recordImports.import(auth, meta, kind, body.csv);
   }
 }
