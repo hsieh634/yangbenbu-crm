@@ -164,7 +164,9 @@ export async function syncOnce(
     if (!k) continue;
     const path = join(config.folder, e.name);
     const s = await stat(path);
-    if (now().getTime() - s.mtimeMs < config.settleSeconds * 1000) continue;
+    // 檔案系統時間可能比系統時鐘快幾毫秒；設為 0 時不等待
+    if (config.settleSeconds > 0 && now().getTime() - s.mtimeMs < config.settleSeconds * 1000)
+      continue;
     files.push({ name: e.name, path, kind: k, mtime: s.mtimeMs });
   }
   files.sort(
