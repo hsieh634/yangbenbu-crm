@@ -82,6 +82,10 @@ export interface SearchParams {
   _offset?: string;
 }
 
+/** SMART App 的病患範圍（patient compartment）：只能存取授權的病患本人 */
+const inCompartment = (auth: AuthContext, patientId: string | undefined) =>
+  !auth.smart || patientId === auth.smart.patientId;
+
 const notFound = (type: string, id: string) =>
   new NotFoundException({ code: 'NOT_FOUND', message: `找不到 ${type}/${id}` });
 
@@ -126,8 +130,30 @@ export class FhirService {
         {
           mode: 'server',
           security: {
+            cors: true,
+            service: [
+              {
+                coding: [
+                  {
+                    system: 'http://terminology.hl7.org/CodeSystem/restful-security-service',
+                    code: 'SMART-on-FHIR',
+                  },
+                ],
+              },
+            ],
+            extension: [
+              {
+                url: 'http://fhir-registry.smarthealthit.org/StructureDefinition/oauth-uris',
+                extension: [
+                  { url: 'authorize', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/authorize` },
+                  { url: 'token', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/token` },
+                  { url: 'revoke', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/revoke` },
+                ],
+              },
+            ],
             description:
-              '以診所管理者建立的 API 金鑰呼叫：Authorization: Bearer ybk_...（唯讀，不含完整身分證字號）',
+              '1. 診所管理者建立的 API 金鑰：Authorization: Bearer ybk_...（唯讀，不含完整身分證字號）。' +
+              '2. SMART on FHIR：病患在 LINE 病患端授權的 App，只能讀取病患本人的資料（探索文件：.well-known/smart-configuration）',
           },
           operation: [
             {
@@ -183,6 +209,7 @@ export class FhirService {
           break;
         }
         case 'Patient': {
+          if (!inCompartment(auth, id)) break;
           const p = await tx.patient.findFirst({ where: { id, deletedAt: null } });
           if (p) {
             resource = toFhirPatient(p, clinic, this.patientView(auth, null));
@@ -201,6 +228,7 @@ export class FhirService {
           const [r] = await this.load(tx, clinic, t, { id }, baseUrl);
           resource = r ?? null;
           patientId = refId(resource?.subject);
+          if (!inCompartment(auth, patientId)) resource = null;
         }
       }
       if (!resource) throw notFound(t, id);
@@ -236,6 +264,8 @@ export class FhirService {
         const where: Prisma.PatientWhereInput = {
           deletedAt: null,
           ...this.identifierWhere(clinic, params.identifier),
+          // SMART App 只能看到授權的病患本人
+          ...(auth.smart ? { id: auth.smart.patientId } : {}),
         };
         const [n, rows] = await Promise.all([
           tx.patient.count({ where }),
@@ -262,8 +292,12 @@ export class FhirService {
         );
         total = resources.length;
       } else {
-        patientId = parsePatientParam(params.patient);
-        const exists = await tx.patient.findFirst({
+        // SMART App 未指定病患時預設為授權的病患本人；指定其他病患時查無結果
+        patientId =
+          auth.smart && !params.patient
+            ? auth.smart.patientId
+            : parsePatientParam(params.patient);
+        const exists = inCompartment(auth, patientId) && await tx.patient.findFirst({
           where: { id: patientId, deletedAt: null },
           select: { id: true },
         });
@@ -295,7 +329,7 @@ export class FhirService {
     baseUrl: string,
   ): Promise<FhirBundle> {
     this.assertType(auth, 'Patient');
-    if (!UUID.test(id)) throw notFound('Patient', id);
+    if (!UUID.test(id) || !inCompartment(auth, id)) throw notFound('Patient', id);
     const clinic = await this.clinic(auth);
     return this.prisma.tenant(auth.clinicId, async (tx) => {
       const p = await tx.patient.findFirst({ where: { id, deletedAt: null } });

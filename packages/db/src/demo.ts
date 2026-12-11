@@ -926,6 +926,7 @@ export async function cleanupDemoVisitorData(
   now: Date,
 ): Promise<{
   revokedKeys: number;
+  revokedSmartApps: number;
   removedPatients: number;
   resetRoles: number;
   removedCustomRoles: number;
@@ -938,6 +939,22 @@ export async function cleanupDemoVisitorData(
     where: { clinicId, revokedAt: null, createdAt: { lt: before } },
     data: { revokedAt: now },
   });
+  // 試用者註冊的 SMART App：與 API 金鑰相同，24 小時後停用（病患授權與 token 一併失效）
+  const smartApps = await prisma.smartApp.findMany({
+    where: { clinicId, revokedAt: null, createdAt: { lt: before } },
+    select: { id: true },
+  });
+  if (smartApps.length > 0) {
+    const appIds = smartApps.map((a) => a.id);
+    await prisma.$transaction([
+      prisma.smartApp.updateMany({ where: { id: { in: appIds } }, data: { revokedAt: now } }),
+      prisma.smartToken.updateMany({
+        where: { grant: { appId: { in: appIds } }, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+  }
+  const revokedSmartApps = smartApps.length;
   const removedPatients = await withTenant(prisma, clinicId, async (tx) => {
     const rows = await tx.patient.findMany({
       where: { source: 'HIS 匯入', deletedAt: null, createdAt: { lt: before } },
@@ -1013,7 +1030,7 @@ export async function cleanupDemoVisitorData(
     return rows.length;
   });
   const roles = await resetDemoRoles(prisma, clinicId, now);
-  return { revokedKeys, removedPatients, ...imported, ...roles };
+  return { revokedKeys, revokedSmartApps, removedPatients, ...imported, ...roles };
 }
 
 /**

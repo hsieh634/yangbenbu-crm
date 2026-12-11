@@ -316,6 +316,22 @@ export class PatientAuthService {
         meta,
       });
     });
+    // 解除綁定後，之後綁定這份資料的人不應繼承先前授權給 App 的存取
+    const grants = await this.prisma.smartGrant.findMany({
+      where: { clinicId: p.clinicId, patientId: p.patientId, revokedAt: null },
+      select: { id: true },
+    });
+    if (grants.length) {
+      const now = new Date();
+      const ids = grants.map((g) => g.id);
+      await this.prisma.$transaction([
+        this.prisma.smartGrant.updateMany({ where: { id: { in: ids } }, data: { revokedAt: now } }),
+        this.prisma.smartToken.updateMany({
+          where: { grantId: { in: ids }, revokedAt: null },
+          data: { revokedAt: now },
+        }),
+      ]);
+    }
     await this.sessions.revokeForLineUser(p.clinicId, p.lineUserId);
     this.sessions.clearCookie(reply);
   }

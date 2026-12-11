@@ -19,14 +19,28 @@ export interface AuditEntry {
   meta?: RequestMeta;
 }
 
-/** 以 API 金鑰呼叫時，在 metadata 標示是哪一把金鑰 */
+/** 以 API 金鑰或 SMART App 呼叫時，在 metadata 標示是哪一把金鑰／哪一個 App */
 export function withApiKey(
   auth: AuthContext,
   metadata: Prisma.InputJsonValue | undefined,
 ): Prisma.InputJsonValue | undefined {
-  if (!auth.apiKey) return metadata;
+  if (!auth.apiKey && !auth.smart) return metadata;
   const base = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-  return { ...base, apiKey: { id: auth.apiKey.id, name: auth.apiKey.name } };
+  if (auth.smart)
+    return { ...base, smartApp: { id: auth.smart.appId, name: auth.smart.appName } };
+  return { ...base, apiKey: { id: auth.apiKey!.id, name: auth.apiKey!.name } };
+}
+
+/** 稽核的操作人：SMART App 代表病患本人讀取，操作人記為病患 */
+export function actorOf(auth: AuthContext) {
+  if (auth.smart)
+    return { actorStaffId: null, actorRole: null, actorPatientId: auth.smart.patientId };
+  return { actorStaffId: auth.staffId, actorRole: auth.role };
+}
+
+function smartAppNameOf(metadata: unknown): string | null {
+  const app = (metadata as { smartApp?: { name?: unknown } } | null)?.smartApp;
+  return typeof app?.name === 'string' ? app.name : null;
 }
 
 function apiKeyNameOf(metadata: unknown): string | null {
@@ -82,8 +96,7 @@ export class AuditService {
   ): Promise<void> {
     await this.recordInTx(tx, {
       clinicId: auth.clinicId,
-      actorStaffId: auth.staffId,
-      actorRole: auth.role,
+      ...actorOf(auth),
       action,
       outcome: data.outcome ?? 'SUCCESS',
       resourceType: data.resourceType,
@@ -152,6 +165,7 @@ export class AuditService {
         actorRole: r.actorRole,
         byPatient: !!r.actorPatientId,
         apiKeyName: apiKeyNameOf(r.metadata),
+        smartAppName: smartAppNameOf(r.metadata),
         action: r.action,
         resourceType: r.resourceType,
         resourceId: r.resourceId,

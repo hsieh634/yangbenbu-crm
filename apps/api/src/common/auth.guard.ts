@@ -14,11 +14,13 @@ import { env } from '../config/env';
 import { AuditService, withApiKey } from '../modules/audit/audit.service';
 import { ApiKeyService } from '../modules/auth/api-key.service';
 import { SessionService } from '../modules/auth/session.service';
+import { SmartService } from '../modules/smart/smart.service';
 import { RateLimitService } from './rate-limit.service';
 import {
   ALLOW_API_KEY,
   ALLOW_MFA_ENROLLMENT,
   ALLOW_MFA_PENDING,
+  ALLOW_SMART,
   IS_PUBLIC,
   requestMeta,
 } from './decorators';
@@ -37,7 +39,26 @@ export class AuthGuard implements CanActivate {
     private readonly apiKeys: ApiKeyService,
     private readonly rateLimit: RateLimitService,
     private readonly audit: AuditService,
+    private readonly smart: SmartService,
   ) {}
+
+  private applyRateLimit(ctx: ExecutionContext, key: string) {
+    const reply = ctx.switchToHttp().getResponse<FastifyReply>();
+    const rl = this.rateLimit.hit(key, env().API_KEY_RATE_LIMIT_PER_MINUTE, 60_000);
+    reply.header('RateLimit-Limit', rl.limit);
+    reply.header('RateLimit-Remaining', rl.remaining);
+    reply.header('RateLimit-Reset', rl.resetSeconds);
+    if (!rl.allowed) {
+      reply.header('Retry-After', rl.resetSeconds);
+      throw new HttpException(
+        {
+          code: 'RATE_LIMITED',
+          message: `呼叫太頻繁：每分鐘最多 ${rl.limit} 次，請 ${rl.resetSeconds} 秒後再試`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const flag = (key: string) =>
@@ -48,6 +69,28 @@ export class AuthGuard implements CanActivate {
 
     // 介接 API 金鑰：只有標示 @AllowApiKey() 的端點（FHIR 唯讀 API、HIS 匯入）接受，權限依金鑰範圍
     const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+
+    // SMART on FHIR：病患授權第三方 App 的 access token，只接受 @AllowSmart() 的端點（FHIR 讀取）
+    if (bearer && this.smart.isSmartToken(bearer)) {
+      if (!flag(ALLOW_SMART))
+        throw new ForbiddenException({
+          code: 'SMART_NOT_ALLOWED',
+          message: 'SMART App 只能讀取 FHIR 資料',
+        });
+      const auth = await this.smart.authenticate(bearer);
+      if (!auth) {
+        const reply = ctx.switchToHttp().getResponse<FastifyReply>();
+        reply.header('WWW-Authenticate', 'Bearer error="invalid_token"');
+        throw new UnauthorizedException({
+          code: 'INVALID_TOKEN',
+          message: 'Access token 無效、已過期或授權已撤銷',
+        });
+      }
+      this.applyRateLimit(ctx, `smart:${auth.smart!.grantId}`);
+      req.auth = auth;
+      return true;
+    }
+
     if (bearer && flag(ALLOW_API_KEY)) {
       const result = await this.apiKeys.authenticate(bearer, req.ip ?? null);
       if (!result.ok && result.reason === 'invalid')
@@ -72,25 +115,7 @@ export class AuthGuard implements CanActivate {
       }
 
       // 每把金鑰每分鐘的呼叫上限
-      const reply = ctx.switchToHttp().getResponse<FastifyReply>();
-      const rl = this.rateLimit.hit(
-        `api-key:${result.auth.apiKey!.id}`,
-        env().API_KEY_RATE_LIMIT_PER_MINUTE,
-        60_000,
-      );
-      reply.header('RateLimit-Limit', rl.limit);
-      reply.header('RateLimit-Remaining', rl.remaining);
-      reply.header('RateLimit-Reset', rl.resetSeconds);
-      if (!rl.allowed) {
-        reply.header('Retry-After', rl.resetSeconds);
-        throw new HttpException(
-          {
-            code: 'RATE_LIMITED',
-            message: `呼叫太頻繁：每分鐘最多 ${rl.limit} 次，請 ${rl.resetSeconds} 秒後再試`,
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
+      this.applyRateLimit(ctx, `api-key:${result.auth.apiKey!.id}`);
       req.auth = result.auth;
       return true;
     }

@@ -10,6 +10,8 @@ import { AppModule } from './app.module';
 import { allowedOrigins } from './config/env';
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const FHIR_PATH = /^\/api\/v1\/fhir(\/|$)/;
+const SMART_TOKEN_PATH = /^\/api\/v1\/smart\/(token|revoke)$/;
 
 /** main.ts 與測試共用的應用程式設定 */
 export async function createApp(
@@ -59,6 +61,28 @@ export async function createApp(
     .getInstance()
     .addHook('onRequest', async (req, reply) => {
       const origin = req.headers.origin;
+      const path = req.url.split('?')[0] ?? '';
+
+      // SMART on FHIR：第三方 App（含純前端 App）以 Bearer token 跨網域呼叫 FHIR 與 token 端點。
+      // 不帶 cookie（不設 Allow-Credentials），員工 Session 無法被跨站使用。
+      const cors = FHIR_PATH.test(path) || SMART_TOKEN_PATH.test(path);
+      if (cors && origin) {
+        void reply
+          .header('access-control-allow-origin', '*')
+          .header('access-control-expose-headers', 'content-location, location, x-progress, retry-after, www-authenticate')
+          .header('cross-origin-resource-policy', 'cross-origin');
+        if (req.method === 'OPTIONS') {
+          return reply
+            .code(204)
+            .header('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS')
+            .header('access-control-allow-headers', 'authorization, content-type, accept, prefer')
+            .header('access-control-max-age', '600')
+            .send();
+        }
+      }
+      // token／revoke 端點以用戶端憑證或 PKCE 驗證，本來就給其他網域的 App 呼叫，不做 Origin 檢查
+      if (SMART_TOKEN_PATH.test(path)) return;
+
       if (UNSAFE_METHODS.has(req.method) && origin && !isAllowed(origin, req)) {
         const problem: ProblemDetails = {
           type: 'about:blank',

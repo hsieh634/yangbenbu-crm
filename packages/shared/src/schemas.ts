@@ -80,6 +80,8 @@ export interface AuditLogEntry {
   byPatient: boolean;
   /** 透過介接 API 金鑰存取時的金鑰名稱 */
   apiKeyName: string | null;
+  /** 病患授權的 SMART App 代為讀取時的 App 名稱 */
+  smartAppName: string | null;
   action: string;
   resourceType: string | null;
   resourceId: string | null;

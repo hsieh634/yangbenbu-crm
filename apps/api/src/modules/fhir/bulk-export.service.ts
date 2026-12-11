@@ -74,6 +74,12 @@ export class BulkExportService implements OnApplicationBootstrap {
 
   /** 員工需要「匯出資料」權限；API 金鑰需要讀取 FHIR 的權限 */
   private assertCanExport(auth: AuthContext) {
+    // 病患授權的 SMART App 只能讀取病患本人的資料，不能整批匯出
+    if (auth.smart)
+      throw new ForbiddenException({
+        code: 'SMART_NOT_ALLOWED',
+        message: 'SMART App 不能使用 Bulk Data 匯出',
+      });
     const required: Permission = auth.apiKey ? 'patient:read' : 'data:export';
     if (!auth.permissions.has(required))
       throw new ForbiddenException({ code: 'FORBIDDEN', message: '沒有匯出資料的權限' });
@@ -81,6 +87,7 @@ export class BulkExportService implements OnApplicationBootstrap {
 
   private isRequester(job: BulkExportJob, auth: AuthContext) {
     return (
+      !auth.smart &&
       job.requestedById === auth.staffId && (job.apiKeyId ?? null) === (auth.apiKey?.id ?? null)
     );
   }

@@ -18,7 +18,7 @@ import {
 } from '@yangbenbu/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
-import { AllowApiKey, CurrentAuth, Public, ReqMeta } from '../../common/decorators';
+import { AllowApiKey, AllowSmart, CurrentAuth, Public, ReqMeta } from '../../common/decorators';
 import { UuidPipe } from '../../common/uuid.pipe';
 import { env } from '../../config/env';
 import { BulkExportService } from './bulk-export.service';
@@ -46,10 +46,11 @@ const pickParams = (q: Record<string, unknown>): SearchParams => {
 
 /**
  * FHIR R4 唯讀 API：/api/v1/fhir
- * 員工登入（cookie）或介接 API 金鑰（Bearer）皆可呼叫，權限依身分過濾。
+ * 員工登入（cookie）、介接 API 金鑰或病患授權的 SMART App（Bearer）皆可呼叫，權限依身分過濾。
  */
 @Controller('fhir')
 @AllowApiKey()
+@AllowSmart()
 export class FhirController {
   constructor(
     private readonly fhir: FhirService,

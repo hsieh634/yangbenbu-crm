@@ -25,6 +25,7 @@ import { PackagesModule } from './modules/packages/packages.module';
 import { PatientAuthModule } from './modules/patient-auth/patient-auth.module';
 import { PatientsModule } from './modules/patients/patients.module';
 import { SchedulingModule } from './modules/scheduling/scheduling.module';
+import { SmartModule } from './modules/smart/smart.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { VisitsModule } from './modules/visits/visits.module';
 
@@ -74,6 +75,7 @@ import { VisitsModule } from './modules/visits/visits.module';
     FhirModule,
     IntegrationModule,
     StaffModule,
+    SmartModule,
   ],
   controllers: [HealthController],
   providers: [

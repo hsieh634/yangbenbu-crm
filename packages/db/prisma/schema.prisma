@@ -208,6 +208,7 @@ model Clinic {
   alertNotifications AlertNotification[]
   bulkExportJobs     BulkExportJob[]
   customRoles        CustomRole[]
+  smartApps          SmartApp[]
 
   @@map("clinic")
 }
@@ -237,6 +238,7 @@ model Staff {
   visitsAsDr         Visit[]            @relation("VisitDoctor")
   apiKeys            ApiKey[]
   customRolesCreated CustomRole[]
+  smartAppsCreated   SmartApp[]
   securityAlerts     SecurityAlert[]    @relation("SecurityAlertActor")
   alertsAcknowledged SecurityAlert[]    @relation("SecurityAlertAck")
 
@@ -309,6 +311,80 @@ model Session {
 
 /// 介接 API 金鑰（HIS、資料平台以 Bearer 讀取 FHIR API，或由診所端同步程式上傳 HIS 匯出檔）。
 /// 與 Session 相同不套 RLS：驗證金鑰時還不知道是哪家診所。只存 SHA-256 雜湊。
+/// SMART on FHIR 第三方 App：診所管理者註冊，病患在 LINE 上授權後可讀取病患本人的資料。
+/// 與 api_key 相同在認證時於診所範圍外查詢，不套用 RLS，查詢一律帶 clinic_id。
+model SmartApp {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  clinicId     String    @map("clinic_id") @db.Uuid
+  /// OAuth client_id（公開識別碼）
+  clientId     String    @unique @map("client_id")
+  name         String
+  redirectUris String[]  @map("redirect_uris")
+  /// 機密用戶端（有自己的伺服器，可保管密鑰）；公開用戶端（手機 App、純前端）只靠 PKCE
+  confidential Boolean   @default(false)
+  secretHash   String?   @map("secret_hash")
+  /// 允許申請的範圍上限
+  scopes       String[]
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at")
+  revokedAt    DateTime? @map("revoked_at")
+
+  clinic    Clinic       @relation(fields: [clinicId], references: [id])
+  createdBy Staff        @relation(fields: [createdById], references: [id])
+  grants    SmartGrant[]
+
+  @@unique([clinicId, id])
+  @@index([clinicId])
+  @@map("smart_app")
+}
+
+/// 病患對 App 的授權：同一位病患對同一個 App 一筆，撤銷後該 App 的 token 全部失效
+model SmartGrant {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  clinicId   String    @map("clinic_id") @db.Uuid
+  appId      String    @map("app_id") @db.Uuid
+  patientId  String    @map("patient_id") @db.Uuid
+  scopes     String[]
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  app     SmartApp     @relation(fields: [clinicId, appId], references: [clinicId, id])
+  patient Patient      @relation(fields: [patientId], references: [id])
+  tokens  SmartToken[]
+
+  @@unique([appId, patientId])
+  @@index([patientId])
+  @@map("smart_grant")
+}
+
+enum SmartTokenKind {
+  CODE
+  ACCESS
+  REFRESH
+}
+
+/// 授權碼與 token：只存 SHA-256 雜湊
+model SmartToken {
+  tokenHash     String         @id @map("token_hash")
+  kind          SmartTokenKind
+  grantId       String         @map("grant_id") @db.Uuid
+  scopes        String[]
+  /// 授權碼：申請時的 redirect_uri 與 PKCE challenge
+  redirectUri   String?        @map("redirect_uri")
+  codeChallenge String?        @map("code_challenge")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  expiresAt     DateTime       @map("expires_at")
+  usedAt        DateTime?      @map("used_at")
+  revokedAt     DateTime?      @map("revoked_at")
+
+  grant SmartGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@map("smart_token")
+}
+
 model ApiKey {
   id          String    @id @default(uuid(7)) @db.Uuid
   clinicId    String    @map("clinic_id") @db.Uuid
@@ -383,6 +459,7 @@ model Patient {
   observations Observation[]
   carePlans    CarePlan[]
   followUps    FollowUpTask[]
+  smartGrants  SmartGrant[]
 
   @@unique([clinicId, chartNo])
   @@unique([clinicId, nationalIdHash])

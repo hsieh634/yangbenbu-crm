@@ -22,3 +22,4 @@ export * from './security';
 export * from './record-imports';
 export * from './alert-notify';
 export * from './custom-roles';
+export * from './smart';

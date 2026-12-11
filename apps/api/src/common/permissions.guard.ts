@@ -7,7 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Permission } from '@yangbenbu/shared';
 import type { FastifyRequest } from 'fastify';
-import { AuditService, withApiKey } from '../modules/audit/audit.service';
+import { actorOf, AuditService, withApiKey } from '../modules/audit/audit.service';
 import { REQUIRED_PERMISSIONS, requestMeta } from './decorators';
 
 /** 檢查 @RequirePermissions()；拒絕存取時寫入稽核紀錄，方便發現越權嘗試 */
@@ -34,8 +34,7 @@ export class PermissionsGuard implements CanActivate {
 
     await this.audit.record({
       clinicId: auth.clinicId,
-      actorStaffId: auth.staffId,
-      actorRole: auth.role,
+      ...actorOf(auth),
       action: 'access.denied',
       outcome: 'DENIED',
       metadata: withApiKey(auth, {
