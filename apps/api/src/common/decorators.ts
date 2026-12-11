@@ -23,7 +23,7 @@ export const AllowMfaPending = () => SetMetadata(ALLOW_MFA_PENDING, true);
 /** REQUIRE_MFA=true 但尚未設定兩步驟驗證時仍可呼叫（設定流程本身） */
 export const AllowMfaEnrollment = () => SetMetadata(ALLOW_MFA_ENROLLMENT, true);
 
-/** 也接受介接 API 金鑰（Authorization: Bearer ybk_...），權限固定為唯讀 */
+/** 也接受介接 API 金鑰（Authorization: Bearer ybk_...），權限依金鑰的範圍（FHIR 唯讀、HIS 匯入） */
 export const AllowApiKey = () => SetMetadata(ALLOW_API_KEY, true);
 
 /** 需要具備所有列出的權限 */

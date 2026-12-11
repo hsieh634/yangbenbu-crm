@@ -3,6 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   API_KEY_RATE_LIMIT_PER_MINUTE,
+  API_KEY_SCOPE_LABELS,
+  API_KEY_SCOPES,
+  type ApiKeyScope,
   DEMO_VISITOR_DATA_TTL_HOURS,
   IMPORT_LIMITS,
   type ApiKeyCreated,
@@ -13,6 +16,12 @@ import {
 } from '@yangbenbu/shared';
 import { Copy, Download, ExternalLink, FileUp, KeyRound, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import {
+  HIS_SYNC_SCRIPT_URL,
+  HisSyncCard,
+  downloadText,
+  hisSyncConfig,
+} from '@/components/integration/his-sync-card';
 import { RecordImportCard } from '@/components/integration/record-import-card';
 import { RequirePermission } from '@/components/shell/guards';
 import { Badge } from '@/components/ui/badge';
@@ -115,6 +124,8 @@ function CreatedKeyDialog({
 }) {
   const copy = useCopy();
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const canRead = !!created?.scopes.includes('fhir:read');
+  const canImport = !!created?.scopes.includes('import:write');
   const example = created
     ? `curl -H "Authorization: Bearer ${created.key}" \\\n  ${origin}/api/v1/fhir/Patient?identifier=P00001`
     : '';
@@ -139,14 +150,44 @@ function CreatedKeyDialog({
               </Button>
             </div>
           </div>
-          <div>
-            <p className="text-xs text-ink-muted">呼叫範例</p>
-            <pre className="mt-1 overflow-x-auto rounded-md bg-paper px-2 py-1.5 text-xs">
-              {example}
-            </pre>
-          </div>
+          {canRead && (
+            <div>
+              <p className="text-xs text-ink-muted">FHIR 呼叫範例</p>
+              <pre className="mt-1 overflow-x-auto rounded-md bg-paper px-2 py-1.5 text-xs">
+                {example}
+              </pre>
+            </div>
+          )}
+          {canImport && (
+            <div className="rounded-md border border-line p-3">
+              <p className="font-medium">HIS 資料夾自動匯入</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                設定檔已填入網址與金鑰，放在同步程式旁邊，修改 folder 為 HIS 匯出的資料夾即可。
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    downloadText('his-sync.config.json', hisSyncConfig(created.key, origin))
+                  }
+                >
+                  <Download /> 下載設定檔
+                </Button>
+                <a
+                  href={HIS_SYNC_SCRIPT_URL}
+                  download="his-sync.mjs"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-jade-700 hover:underline"
+                >
+                  下載同步程式
+                </a>
+              </div>
+            </div>
+          )}
           <Alert className="bg-ochre-100 text-ochre-700">
-            金鑰權限為唯讀，不含完整身分證字號與醫師欄位。外洩時請立即撤銷。
+            {canRead && '讀取權限為唯讀，不含完整身分證字號與醫師欄位。'}
+            {canImport && '匯入權限只能新增病患、預約與領藥紀錄，不能讀取資料。'}
+            外洩時請立即撤銷。
           </Alert>
         </div>
       )}
@@ -219,6 +260,7 @@ function ApiKeysCard() {
   const toast = useToast();
   const [name, setName] = useState('');
   const [ips, setIps] = useState('');
+  const [scopes, setScopes] = useState<ApiKeyScope[]>(['fhir:read']);
   const [editing, setEditing] = useState<ApiKeyItem | null>(null);
   const [created, setCreated] = useState<ApiKeyCreated | null>(null);
   const [confirm, setConfirm] = useState<ApiKeyItem | null>(null);
@@ -230,12 +272,13 @@ function ApiKeysCard() {
     mutationFn: () =>
       api<ApiKeyCreated>('/integration/api-keys', {
         method: 'POST',
-        json: { name, allowedIps: splitIps(ips) },
+        json: { name, allowedIps: splitIps(ips), scopes },
       }),
     onSuccess: (k) => {
       setCreated(k);
       setName('');
       setIps('');
+      setScopes(['fhir:read']);
       void qc.invalidateQueries({ queryKey: ['api-keys'] });
     },
   });
@@ -282,9 +325,31 @@ function ApiKeysCard() {
               onChange={(e) => setIps(e.target.value)}
             />
           </div>
-          <Button type="submit" disabled={create.isPending || !name.trim()}>
-            <KeyRound /> 建立金鑰
-          </Button>
+          <fieldset className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <legend className="sr-only">權限</legend>
+            <span className="text-ink-muted">權限：</span>
+            {API_KEY_SCOPES.map((scope) => (
+              <label key={scope} className="inline-flex min-h-8 items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={scopes.includes(scope)}
+                  onChange={(e) =>
+                    setScopes((cur) =>
+                      e.target.checked ? [...cur, scope] : cur.filter((s) => s !== scope),
+                    )
+                  }
+                />
+                {API_KEY_SCOPE_LABELS[scope]}
+              </label>
+            ))}
+            <Button
+              type="submit"
+              className="ml-auto"
+              disabled={create.isPending || !name.trim() || scopes.length === 0}
+            >
+              <KeyRound /> 建立金鑰
+            </Button>
+          </fieldset>
         </form>
         <FieldError>{fieldError}</FieldError>
         {create.error && !fieldError && <Alert>{create.error.message}</Alert>}
@@ -316,6 +381,13 @@ function ApiKeysCard() {
               <tr key={k.id} className={k.revokedAt ? 'text-ink-muted' : undefined}>
                 <Td className="whitespace-nowrap">
                   {k.name} {k.revokedAt && <Badge>已撤銷</Badge>}
+                  <span className="mt-0.5 flex gap-1">
+                    {k.scopes.map((scope) => (
+                      <Badge key={scope} tone={scope === 'import:write' ? 'ochre' : 'jade'}>
+                        {API_KEY_SCOPE_LABELS[scope]}
+                      </Badge>
+                    ))}
+                  </span>
                 </Td>
                 <Td>
                   <code className="text-xs">{k.prefix}…</code>
@@ -633,7 +705,7 @@ export default function IntegrationPage() {
     <RequirePermission permission="integration:manage">
       <PageHeader
         title="資料介接"
-        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單、預約與領藥紀錄匯入。"
+        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單、預約與領藥紀錄匯入（手動上傳或診所電腦自動同步）。"
       />
       <div className="space-y-6">
         {options.data?.demoMode && (
@@ -649,6 +721,7 @@ export default function IntegrationPage() {
         </div>
         {can('data:import') && <ImportCard />}
         {can('data:import') && <RecordImportCard />}
+        {can('data:import') && <HisSyncCard />}
       </div>
     </RequirePermission>
   );

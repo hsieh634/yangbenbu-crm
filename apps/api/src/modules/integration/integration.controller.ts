@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import {
   type ApiKeyCreated,
+  type ApiKeyInfo,
+  type ApiKeyScope,
   type ApiKeyItem,
   FHIR_CONTENT_TYPE,
   RECORD_IMPORT_KINDS,
@@ -27,7 +29,7 @@ import {
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
-import { CurrentAuth, ReqMeta, RequirePermissions } from '../../common/decorators';
+import { AllowApiKey, CurrentAuth, ReqMeta, RequirePermissions } from '../../common/decorators';
 import { PrismaService } from '../../common/prisma.service';
 import { UuidPipe } from '../../common/uuid.pipe';
 import { env } from '../../config/env';
@@ -81,6 +83,7 @@ export class IntegrationController {
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
       revokedAt: r.revokedAt?.toISOString() ?? null,
       allowedIps: r.allowedIps,
+      scopes: r.scopes as ApiKeyScope[],
     }));
   }
 
@@ -116,13 +119,14 @@ export class IntegrationController {
         keyHash,
         createdById: auth.staffId,
         allowedIps: body.allowedIps,
+        scopes: body.scopes,
       },
     });
     await this.prisma.tenant(auth.clinicId, (tx) =>
       this.audit.log(tx, auth, meta, 'api_key.create', {
         resourceType: 'ApiKey',
         resourceId: row.id,
-        metadata: { name: row.name, prefix, allowedIps: row.allowedIps },
+        metadata: { name: row.name, prefix, allowedIps: row.allowedIps, scopes: body.scopes },
       }),
     );
     return {
@@ -135,7 +139,24 @@ export class IntegrationController {
       lastUsedAt: null,
       revokedAt: null,
       allowedIps: row.allowedIps,
+      scopes: body.scopes,
     };
+  }
+
+  /** 金鑰自我檢查：診所端同步程式啟動時確認金鑰、權限與連線（不需要特定權限） */
+  @Get('integration/key-info')
+  @AllowApiKey()
+  keyInfo(@CurrentAuth() auth: AuthContext): Promise<ApiKeyInfo> {
+    if (!auth.apiKey)
+      throw new NotFoundException({ code: 'NOT_API_KEY', message: '請以 API 金鑰呼叫' });
+    const apiKey = auth.apiKey;
+    return this.prisma.clinic
+      .findUniqueOrThrow({ where: { id: auth.clinicId }, select: { name: true } })
+      .then((c) => ({
+        clinic: c.name,
+        name: apiKey.name,
+        scopes: (apiKey.scopes ?? []) as ApiKeyScope[],
+      }));
   }
 
   /** 修改允許的來源 IP（空陣列代表不限制） */
@@ -200,7 +221,9 @@ export class IntegrationController {
   }
 
   // ── HIS 病患名單匯入 ──────────────────────────────────────────────
+  // 以下匯入端點也接受具「HIS 資料匯入」範圍的 API 金鑰（診所端同步程式自動上傳）
   @Post('imports/patients/preview')
+  @AllowApiKey()
   @HttpCode(200)
   @RequirePermissions('data:import')
   preview(
@@ -212,6 +235,7 @@ export class IntegrationController {
   }
 
   @Post('imports/patients')
+  @AllowApiKey()
   @HttpCode(200)
   @RequirePermissions('data:import')
   importPatients(
@@ -225,6 +249,7 @@ export class IntegrationController {
 
   // ── HIS 預約與領藥紀錄匯入 ────────────────────────────────────────
   @Post('imports/:kind/preview')
+  @AllowApiKey()
   @HttpCode(200)
   @RequirePermissions('data:import')
   previewRecords(
@@ -236,6 +261,7 @@ export class IntegrationController {
   }
 
   @Post('imports/:kind')
+  @AllowApiKey()
   @HttpCode(200)
   @RequirePermissions('data:import')
   importRecords(

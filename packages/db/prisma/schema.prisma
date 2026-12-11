@@ -268,7 +268,7 @@ model Session {
   @@map("session")
 }
 
-/// 介接 API 金鑰（HIS、資料平台以 Bearer 讀取 FHIR API）。
+/// 介接 API 金鑰（HIS、資料平台以 Bearer 讀取 FHIR API，或由診所端同步程式上傳 HIS 匯出檔）。
 /// 與 Session 相同不套 RLS：驗證金鑰時還不知道是哪家診所。只存 SHA-256 雜湊。
 model ApiKey {
   id          String    @id @default(uuid(7)) @db.Uuid
@@ -283,6 +283,8 @@ model ApiKey {
   revokedAt   DateTime? @map("revoked_at")
   /// 允許呼叫的來源 IP 或網段（CIDR）；空陣列代表不限制
   allowedIps  String[]  @default([]) @map("allowed_ips")
+  /// 權限範圍：fhir:read（讀取 FHIR）、import:write（HIS 資料匯入）
+  scopes      String[]  @default(["fhir:read"])
 
   clinic    Clinic @relation(fields: [clinicId], references: [id])
   createdBy Staff  @relation(fields: [createdById], references: [id])

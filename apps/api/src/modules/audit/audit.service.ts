@@ -26,7 +26,7 @@ export function withApiKey(
 ): Prisma.InputJsonValue | undefined {
   if (!auth.apiKey) return metadata;
   const base = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-  return { ...base, apiKey: auth.apiKey };
+  return { ...base, apiKey: { id: auth.apiKey.id, name: auth.apiKey.name } };
 }
 
 function apiKeyNameOf(metadata: unknown): string | null {

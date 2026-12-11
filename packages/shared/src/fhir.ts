@@ -100,10 +100,31 @@ export const API_KEY_PERMISSIONS: readonly Permission[] = [
 /** 金鑰前綴：外洩時容易被掃描工具辨識 */
 export const API_KEY_PREFIX = 'ybk_';
 
+/**
+ * 金鑰權限範圍。建立時勾選，之後不能修改（要改就換一把金鑰），
+ * 實際權限另與建立者目前的角色取交集。
+ */
+export const API_KEY_SCOPES = ['fhir:read', 'import:write'] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
+  'fhir:read': '讀取 FHIR 資料',
+  'import:write': 'HIS 資料匯入',
+};
+export const API_KEY_SCOPE_PERMISSIONS: Record<ApiKeyScope, readonly Permission[]> = {
+  'fhir:read': API_KEY_PERMISSIONS,
+  'import:write': ['data:import'],
+};
+
 export const apiKeyCreateSchema = z.object({
   name: z.string().trim().min(1, '請輸入名稱').max(50),
   /** 允許的來源 IP 或網段；不填代表不限制 */
   allowedIps: apiKeyAllowedIpsSchema.optional().default([]),
+  scopes: z
+    .array(z.enum(API_KEY_SCOPES))
+    .min(1, '至少選擇一項權限')
+    .optional()
+    .default(['fhir:read'])
+    .transform((list) => API_KEY_SCOPES.filter((s) => list.includes(s))),
 });
 export type ApiKeyCreateInput = z.input<typeof apiKeyCreateSchema>;
 
@@ -117,6 +138,14 @@ export interface ApiKeyItem {
   lastUsedAt: string | null;
   revokedAt: string | null;
   allowedIps: string[];
+  scopes: ApiKeyScope[];
+}
+
+/** 同步程式用來確認金鑰與連線是否正確 */
+export interface ApiKeyInfo {
+  clinic: string;
+  name: string;
+  scopes: ApiKeyScope[];
 }
 
 export interface ApiKeyCreated extends ApiKeyItem {

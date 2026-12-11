@@ -1,7 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { BlockList, isIPv4, isIPv6 } from 'node:net';
 import { Injectable } from '@nestjs/common';
-import { API_KEY_PERMISSIONS, API_KEY_PREFIX } from '@yangbenbu/shared';
+import {
+  API_KEY_PREFIX,
+  API_KEY_SCOPE_PERMISSIONS,
+  API_KEY_SCOPES,
+  type ApiKeyScope,
+  type Permission,
+  permissionsFor,
+} from '@yangbenbu/shared';
 import type { AuthContext } from '../../common/auth-context';
 import { PrismaService } from '../../common/prisma.service';
 
@@ -41,7 +48,8 @@ const TOUCH_INTERVAL_MS = 60_000;
 /**
  * 介接 API 金鑰。
  * - 金鑰只在建立時顯示一次，資料庫只存 SHA-256 雜湊
- * - 權限固定為唯讀（API_KEY_PERMISSIONS），不含完整身分證字號與醫師欄位
+ * - 權限依建立時勾選的範圍：FHIR 唯讀（不含完整身分證字號與醫師欄位）、HIS 資料匯入；
+ *   再與建立者目前的角色權限取交集（建立者被降權，金鑰也跟著降）
  * - 建立金鑰的管理者離職（帳號或診所職務停用）時，金鑰一併失效
  */
 @Injectable()
@@ -66,15 +74,22 @@ export class ApiKeyService {
     );
     if (!row.createdBy.isActive || !membership) return invalid;
 
+    const scopes = row.scopes.filter((s): s is ApiKeyScope =>
+      (API_KEY_SCOPES as readonly string[]).includes(s),
+    );
+    const rolePermissions = new Set<Permission>(permissionsFor(membership.role));
+    const permissions = new Set(
+      scopes.flatMap((s) => API_KEY_SCOPE_PERMISSIONS[s]).filter((p) => rolePermissions.has(p)),
+    );
     const auth: AuthContext = {
       sessionId: `api-key:${row.id}`,
       staffId: row.createdById,
       staffName: row.createdBy.name,
       clinicId: row.clinicId,
       role: membership.role,
-      permissions: new Set(API_KEY_PERMISSIONS),
+      permissions,
       mfaEnabled: true,
-      apiKey: { id: row.id, name: row.name },
+      apiKey: { id: row.id, name: row.name, scopes },
     };
     if (!ipAllowed(ip, row.allowedIps)) {
       return { ok: false, reason: 'ip_not_allowed', auth, ip: normalizeIp(ip) };

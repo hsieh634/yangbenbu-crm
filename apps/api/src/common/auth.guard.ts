@@ -46,7 +46,7 @@ export class AuthGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest<FastifyRequest>();
 
-    // 介接 API 金鑰：只有標示 @AllowApiKey() 的端點（FHIR 唯讀 API）接受
+    // 介接 API 金鑰：只有標示 @AllowApiKey() 的端點（FHIR 唯讀 API、HIS 匯入）接受，權限依金鑰範圍
     const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     if (bearer && flag(ALLOW_API_KEY)) {
       const result = await this.apiKeys.authenticate(bearer, req.ip ?? null);
