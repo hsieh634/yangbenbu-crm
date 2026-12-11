@@ -5,6 +5,7 @@ import {
   type SecurityAlertKind,
 } from '@yangbenbu/shared';
 import { Prisma } from '@prisma/client';
+import { notifyNewAlert } from './alert-notifications';
 import type { TenantTx } from './tenant';
 
 const WINDOW_MS = SECURITY_ALERT_WINDOW_MINUTES * 60_000;
@@ -91,12 +92,13 @@ async function actionBreakdown(
 /**
  * 掃描目前與上一段時間（各 15 分鐘）的稽核紀錄，產生或更新異常存取告警。
  * 同一員工、同一時段、同一種告警只有一筆，重複執行只會更新次數（不會重複通知）。
+ * 新告警依診所設定寫入 Email／Webhook 通知佇列。
  * 必須在該診所的租戶交易內呼叫。
  */
 export async function detectSecurityAlerts(
   tx: TenantTx,
   clinicId: string,
-  opts: { now?: Date; timezone?: string } = {},
+  opts: { now?: Date; timezone?: string; appUrl?: string } = {},
 ): Promise<{ created: number; updated: number }> {
   const now = opts.now ?? new Date();
   const timezone = opts.timezone ?? 'Asia/Taipei';
@@ -119,7 +121,7 @@ export async function detectSecurityAlerts(
       };
       const existing = await tx.securityAlert.findUnique({ where: key, select: { count: true } });
       if (!existing) {
-        await tx.securityAlert.create({
+        const alert = await tx.securityAlert.create({
           data: {
             clinicId,
             kind: f.kind,
@@ -130,6 +132,8 @@ export async function detectSecurityAlerts(
             details,
           },
         });
+        // 新告警才通知；同一筆告警次數增加只更新，不重複通知
+        await notifyNewAlert(tx, alert, opts.appUrl);
         created++;
       } else if (f.count > existing.count) {
         await tx.securityAlert.update({ where: key, data: { count: f.count, details } });

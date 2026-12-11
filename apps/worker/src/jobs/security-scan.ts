@@ -1,4 +1,4 @@
-import { detectSecurityAlerts } from '@yangbenbu/db';
+import { defaultAppUrl, detectSecurityAlerts } from '@yangbenbu/db';
 import { forEachClinic } from './for-each-clinic';
 import type { JobDefinition } from './types';
 
@@ -15,7 +15,10 @@ export const securityScan: JobDefinition = {
       ]),
     );
     const result = await forEachClinic(prisma, async (clinic, tx) => {
-      const r = await detectSecurityAlerts(tx, clinic.id, { timezone: timezones.get(clinic.id) });
+      const r = await detectSecurityAlerts(tx, clinic.id, {
+        timezone: timezones.get(clinic.id),
+        appUrl: defaultAppUrl(),
+      });
       created += r.created;
     });
     if (created || result.failed.length)

@@ -14,3 +14,4 @@ export {
   seedDemo,
 } from './demo';
 export * from './security-alerts';
+export * from './alert-notifications';

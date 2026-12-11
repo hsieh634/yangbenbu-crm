@@ -13,6 +13,7 @@ import { CurrentAuth, ReqMeta, RequirePermissions } from '../../common/decorator
 import { PrismaService } from '../../common/prisma.service';
 import { UuidPipe } from '../../common/uuid.pipe';
 import { ZodPipe } from '../../common/zod-validation.pipe';
+import { env } from '../../config/env';
 import { AuditService } from './audit.service';
 
 /**
@@ -39,6 +40,7 @@ export class SecurityAlertsController {
         include: {
           actor: { select: { id: true, name: true, memberships: true } },
           acknowledgedBy: { select: { name: true } },
+          notifications: { select: { channel: true, status: true }, orderBy: { createdAt: 'asc' } },
         },
         orderBy: [{ status: 'asc' }, { windowStart: 'desc' }],
         take: 200,
@@ -62,6 +64,7 @@ export class SecurityAlertsController {
       acknowledgedAt: r.acknowledgedAt?.toISOString() ?? null,
       note: r.note,
       createdAt: r.createdAt.toISOString(),
+      notifications: r.notifications,
     }));
   }
 
@@ -81,7 +84,10 @@ export class SecurityAlertsController {
   async scan(@CurrentAuth() auth: AuthContext): Promise<{ created: number; updated: number }> {
     const timezone = await this.clinicTime.timezone(auth.clinicId);
     return this.prisma.tenant(auth.clinicId, (tx) =>
-      detectSecurityAlerts(tx, auth.clinicId, { timezone }),
+      detectSecurityAlerts(tx, auth.clinicId, {
+        timezone,
+        appUrl: env().PUBLIC_APP_URL.replace(/\/$/, ''),
+      }),
     );
   }
 

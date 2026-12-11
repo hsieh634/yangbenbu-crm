@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AlertChannel, AlertNotificationStatus } from './alert-notify';
 
 // ════════════════════════════════════════════════════════════════════
 // 異常存取告警
@@ -71,6 +72,8 @@ export interface SecurityAlertItem {
   acknowledgedAt: string | null;
   note: string | null;
   createdAt: string;
+  /** 這筆告警的通知狀態（Email、Webhook 各一筆） */
+  notifications: { channel: AlertChannel; status: AlertNotificationStatus }[];
 }
 
 export const securityAlertQuerySchema = z.object({

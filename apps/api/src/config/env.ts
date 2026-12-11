@@ -29,6 +29,8 @@ const envSchema = z.object({
     .int()
     .positive()
     .default(API_KEY_RATE_LIMIT_PER_MINUTE),
+  /** 寄送安全告警 Email（smtp://帳號:密碼@主機:587 或 smtps://...:465）；未設定時 Email 通知會略過 */
+  SMTP_URL: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

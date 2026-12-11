@@ -12,10 +12,12 @@
   "dependencies": {
     "@yangbenbu/db": "workspace:*",
     "@yangbenbu/shared": "workspace:*",
+    "nodemailer": "^7.0.13",
     "pg-boss": "~10.4.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^7.0.12",
     "tsx": "^4.20.0"
   }
 }

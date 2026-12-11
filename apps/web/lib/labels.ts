@@ -83,6 +83,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'api_key.update': '修改 API 金鑰允許的 IP',
   'auth.account_locked': '帳號被鎖定',
   'security_alert.acknowledge': '確認安全告警',
+  'security_alert.test_notify': '傳送告警測試通知',
+  'settings.alert_notify.update': '修改告警通知設定',
 };
 
 export const FIELD_LABELS: Record<string, string> = {

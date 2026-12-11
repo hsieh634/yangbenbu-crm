@@ -156,6 +156,11 @@ enum SecurityAlertKind {
   ACCOUNT_LOCKED
 }
 
+enum AlertChannel {
+  EMAIL
+  WEBHOOK
+}
+
 enum SecurityAlertStatus {
   OPEN
   ACKNOWLEDGED
@@ -180,14 +185,19 @@ model Clinic {
   lineChannelSecretEnc String?  @map("line_channel_secret_enc")
   /// Messaging API channel access token（推播；加密）
   lineAccessTokenEnc   String?  @map("line_access_token_enc")
+  /// 安全告警通知對象（管理者 Email）
+  alertEmails          String[] @default([]) @map("alert_emails")
+  /// 安全告警 Webhook（Slack、Discord、Google Chat 或自訂；網址含金鑰，加密）
+  alertWebhookUrlEnc   String?  @map("alert_webhook_url_enc")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
   memberships    ClinicMembership[]
   patients       Patient[]
   auditLogs      AuditLog[]
-  apiKeys        ApiKey[]
-  securityAlerts SecurityAlert[]
+  apiKeys            ApiKey[]
+  securityAlerts     SecurityAlert[]
+  alertNotifications AlertNotification[]
 
   @@map("clinic")
 }
@@ -949,8 +959,35 @@ model SecurityAlert {
   clinic         Clinic @relation(fields: [clinicId], references: [id])
   actor          Staff  @relation("SecurityAlertActor", fields: [actorStaffId], references: [id])
   acknowledgedBy Staff? @relation("SecurityAlertAck", fields: [acknowledgedById], references: [id])
+  notifications  AlertNotification[]
 
   @@unique([clinicId, kind, actorStaffId, windowStart])
   @@index([clinicId, status, createdAt(sort: Desc)])
   @@map("security_alert")
+}
+
+/// 安全告警通知（Email／Webhook）佇列與發送紀錄。內容不含病患資料。
+model AlertNotification {
+  clinicId      String        @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id            String        @id @default(uuid(7)) @db.Uuid
+  /// 對應的告警；空值代表管理者按下「傳送測試通知」
+  alertId       String?       @map("alert_id") @db.Uuid
+  channel       AlertChannel
+  /// 顯示用的收件對象：Email 地址，或 Webhook 主機名稱（不含網址中的金鑰）
+  target        String
+  subject       String
+  body          String
+  status        MessageStatus @default(QUEUED)
+  attempts      Int           @default(0)
+  lastError     String?       @map("last_error")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  nextAttemptAt DateTime      @default(now()) @map("next_attempt_at")
+  sentAt        DateTime?     @map("sent_at")
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id])
+  alert  SecurityAlert? @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([clinicId, createdAt(sort: Desc)])
+  @@map("alert_notification")
 }

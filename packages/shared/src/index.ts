@@ -20,3 +20,4 @@ export * from './fhir';
 export * from './imports';
 export * from './security';
 export * from './record-imports';
+export * from './alert-notify';

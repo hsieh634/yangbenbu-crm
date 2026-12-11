@@ -831,9 +831,12 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
  */
 /** 示範告警使用的來源 IP，用來和試用者自己觸發的告警區分 */
 const DEMO_ALERT_IP = '114.32.18.77';
+/** 示範診所的告警通知對象（示範站只記錄為「模擬送出」） */
+export const DEMO_ALERT_EMAILS = ['admin@yangbenbu.demo'];
 
 async function seedSecurityAlerts(tx: TenantTx, ctx: ClinicCtx, today: string) {
   if ((await tx.securityAlert.count()) > 0) return;
+  await tx.clinic.update({ where: { id: ctx.id }, data: { alertEmails: DEMO_ALERT_EMAILS } });
   const doctor = ctx.doctors[1]?.id ?? ctx.staffByRole.DOCTOR;
   const frontDesk = ctx.staffByRole.FRONT_DESK;
   const admin = ctx.staffByRole.ADMIN;
@@ -986,6 +989,24 @@ export async function cleanupDemoVisitorData(
       },
       data: { status: 'OPEN', acknowledgedById: null, acknowledgedAt: null, note: null },
     });
+
+    // 試用者改過的告警通知設定（Email、Webhook）：最後一次修改超過 24 小時就還原
+    const clinic = await tx.clinic.findUniqueOrThrow({ where: { id: clinicId } });
+    const changed =
+      clinic.alertWebhookUrlEnc !== null ||
+      clinic.alertEmails.join(',') !== DEMO_ALERT_EMAILS.join(',');
+    if (changed) {
+      const last = await tx.auditLog.findFirst({
+        where: { action: 'settings.alert_notify.update' },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      if (last && last.createdAt < before)
+        await tx.clinic.update({
+          where: { id: clinicId },
+          data: { alertEmails: DEMO_ALERT_EMAILS, alertWebhookUrlEnc: null },
+        });
+    }
     return rows.length;
   });
   return { revokedKeys, removedPatients, ...imported };
