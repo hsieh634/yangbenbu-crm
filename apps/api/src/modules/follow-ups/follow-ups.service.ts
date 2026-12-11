@@ -7,7 +7,6 @@ import {
 import { decryptField, encryptField, type Prisma } from '@yangbenbu/db';
 import {
   addDays,
-  hasPermission,
   type CareContactCreateInput,
   type FollowUpCounts,
   type FollowUpListQuery,
@@ -16,6 +15,7 @@ import {
 } from '@yangbenbu/shared';
 import type { z } from 'zod';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
+import { CUSTOM_ROLE_SELECT, membershipHas } from '../../common/membership-permissions';
 import { ClinicTimeService } from '../../common/clinic-time.service';
 import { dbDate, isoDay } from '../../common/dates';
 import { lockRow } from '../../common/locks';
@@ -153,11 +153,12 @@ export class FollowUpsService {
   private async assertAssignee(auth: AuthContext, assigneeId: string) {
     const m = await this.prisma.clinicMembership.findFirst({
       where: { clinicId: auth.clinicId, staffId: assigneeId, isActive: true },
+      include: CUSTOM_ROLE_SELECT,
     });
-    if (!m || !hasPermission(m.role, 'follow_up:write')) {
+    if (!m || !membershipHas(m, 'follow_up:write')) {
       throw new BadRequestException({
         code: 'INVALID_ASSIGNEE',
-        message: '負責人必須是健康管理師或管理者',
+        message: '負責人必須是可以處理追蹤任務的人員',
       });
     }
   }

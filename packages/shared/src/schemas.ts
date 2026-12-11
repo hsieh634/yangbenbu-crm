@@ -24,8 +24,10 @@ export interface MeResponse {
   staff: { id: string; name: string; email: string; mfaEnabled: boolean };
   activeClinic: { id: string; name: string };
   role: (typeof ROLES)[number];
+  /** 顯示用角色名稱：自訂角色的名稱，或內建角色的中文名稱 */
+  roleName: string;
   permissions: string[];
-  clinics: { id: string; name: string; role: (typeof ROLES)[number] }[];
+  clinics: { id: string; name: string; role: (typeof ROLES)[number]; roleName: string }[];
   /** REQUIRE_MFA=true 且尚未啟用兩步驟驗證時為 true，前端應導向設定頁 */
   mfaEnrollmentRequired: boolean;
 }
@@ -95,6 +97,7 @@ export interface StaffMember {
   name: string;
   email: string;
   role: (typeof ROLES)[number];
+  customRole: { id: string; name: string } | null;
   mfaEnabled: boolean;
   isActive: boolean;
   lastLoginAt: string | null;

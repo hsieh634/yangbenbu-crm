@@ -1,3 +1,4 @@
+import { CUSTOM_ROLE_SELECT } from '../../common/membership-permissions';
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -50,7 +51,9 @@ export class SessionService {
     if (!token) return null;
     const session = await this.prisma.session.findUnique({
       where: { id: hashToken(token) },
-      include: { staff: { include: { memberships: { include: { clinic: true } } } } },
+      include: {
+        staff: { include: { memberships: { include: { clinic: true, ...CUSTOM_ROLE_SELECT } } } },
+      },
     });
     if (!session || session.revokedAt) return null;
 

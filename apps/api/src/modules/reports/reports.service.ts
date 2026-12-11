@@ -42,7 +42,8 @@ export class ReportsService {
     if (auth.role === 'ADMIN') return ['operations', 'packages', 'retention', 'follow-ups'];
     if (auth.role === 'DOCTOR') return ['operations'];
     if (auth.role === 'HEALTH_MANAGER') return ['follow-ups'];
-    return [];
+    // 櫃檯、診務人員沒有報表；自訂角色加上「檢視報表」時看營運與療程（不含病患回診與追蹤）
+    return ['operations', 'packages'];
   }
 
   async run(

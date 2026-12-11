@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { permissionsFor } from '@yangbenbu/shared';
+import { membershipPermissions } from './membership-permissions';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../config/env';
 import { AuditService, withApiKey } from '../modules/audit/audit.service';
@@ -127,7 +127,7 @@ export class AuthGuard implements CanActivate {
       staffName: staff.name,
       clinicId: membership.clinicId,
       role: membership.role,
-      permissions: new Set(permissionsFor(membership.role)),
+      permissions: new Set(membershipPermissions(membership)),
       mfaEnabled: staff.totpEnabled,
     };
     return true;

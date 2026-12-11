@@ -7,14 +7,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { burnPasswordCheck, decryptField, encryptField, verifyPassword } from '@yangbenbu/db';
-import {
-  permissionsFor,
-  type LoginInput,
-  type LoginResult,
-  type MeResponse,
-} from '@yangbenbu/shared';
+import { type LoginInput, type LoginResult, type MeResponse } from '@yangbenbu/shared';
 import type { FastifyReply } from 'fastify';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
+import { CUSTOM_ROLE_SELECT, membershipRoleName } from '../../common/membership-permissions';
 import { PrismaService } from '../../common/prisma.service';
 import { env } from '../../config/env';
 import { AuditService } from '../audit/audit.service';
@@ -216,7 +212,7 @@ export class AuthService {
       include: {
         memberships: {
           where: { isActive: true },
-          include: { clinic: true },
+          include: { clinic: true, ...CUSTOM_ROLE_SELECT },
           orderBy: { createdAt: 'asc' },
         },
       },
@@ -226,11 +222,13 @@ export class AuthService {
       staff: { id: staff.id, name: staff.name, email: staff.email, mfaEnabled: staff.totpEnabled },
       activeClinic: { id: active.clinic.id, name: active.clinic.name },
       role: auth.role,
-      permissions: permissionsFor(auth.role),
+      roleName: membershipRoleName(active),
+      permissions: [...auth.permissions],
       clinics: staff.memberships.map((m) => ({
         id: m.clinic.id,
         name: m.clinic.name,
         role: m.role,
+        roleName: membershipRoleName(m),
       })),
       mfaEnrollmentRequired: env().REQUIRE_MFA && !staff.totpEnabled,
     };

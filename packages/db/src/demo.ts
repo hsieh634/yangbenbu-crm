@@ -25,6 +25,7 @@ import {
   CONSENT_VERSION,
   demoBoundLineUserId,
   DEFAULT_TIMEZONE,
+  DEMO_ROLE_RESET_MINUTES,
   DEMO_VISITOR_DATA_TTL_HOURS,
 } from '@yangbenbu/shared';
 import {
@@ -722,7 +723,7 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
       const clinicId = clinicIds.get(slug)!;
       await prisma.clinicMembership.upsert({
         where: { clinicId_staffId: { clinicId, staffId: staff.id } },
-        update: { role },
+        update: { role, customRoleId: null, roleUpdatedAt: null },
         create: { clinicId, staffId: staff.id, role },
       });
     }
@@ -926,6 +927,8 @@ export async function cleanupDemoVisitorData(
 ): Promise<{
   revokedKeys: number;
   removedPatients: number;
+  resetRoles: number;
+  removedCustomRoles: number;
   removedAppointments: number;
   voidedDispenses: number;
 }> {
@@ -1009,7 +1012,47 @@ export async function cleanupDemoVisitorData(
     }
     return rows.length;
   });
-  return { revokedKeys, removedPatients, ...imported };
+  const roles = await resetDemoRoles(prisma, clinicId, now);
+  return { revokedKeys, removedPatients, ...imported, ...roles };
+}
+
+/**
+ * 示範帳號由所有試用者共用：管理者把某位示範員工改成其他角色後，其他試用者用該帳號登入會看到不同的畫面。
+ * 角色變更 DEMO_ROLE_RESET_MINUTES 分鐘後還原為原本的角色；試用者建立、已沒有人使用的自訂角色 24 小時後刪除。
+ */
+async function resetDemoRoles(
+  prisma: PrismaClient,
+  clinicId: string,
+  now: Date,
+): Promise<{ resetRoles: number; removedCustomRoles: number }> {
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: clinicId },
+    select: { slug: true },
+  });
+  const changed = await prisma.clinicMembership.findMany({
+    where: {
+      clinicId,
+      roleUpdatedAt: { lt: new Date(now.getTime() - DEMO_ROLE_RESET_MINUTES * 60_000) },
+    },
+    include: { staff: { select: { email: true } } },
+  });
+  for (const m of changed) {
+    const seed = DEMO_STAFF.find((s) => s.email === m.staff.email)?.roles[
+      clinic?.slug as ClinicSlug
+    ];
+    await prisma.clinicMembership.update({
+      where: { id: m.id },
+      data: { role: seed ?? m.role, customRoleId: null, roleUpdatedAt: null },
+    });
+  }
+  const { count: removedCustomRoles } = await prisma.customRole.deleteMany({
+    where: {
+      clinicId,
+      createdAt: { lt: new Date(now.getTime() - DEMO_VISITOR_DATA_TTL_HOURS * 3_600_000) },
+      memberships: { none: {} },
+    },
+  });
+  return { resetRoles: changed.length, removedCustomRoles };
 }
 
 export async function runDemoTick(

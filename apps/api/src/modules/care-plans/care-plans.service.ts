@@ -15,7 +15,6 @@ import {
 } from '@yangbenbu/db';
 import {
   carePlanContentSchema,
-  hasPermission,
   LIFESTYLE_FIELDS,
   type CarePlanContent,
   type CarePlanItem,
@@ -27,6 +26,7 @@ import {
 } from '@yangbenbu/shared';
 import type { z } from 'zod';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
+import { CUSTOM_ROLE_SELECT, membershipHas } from '../../common/membership-permissions';
 import { dbDate, isoDay } from '../../common/dates';
 import { lockRow } from '../../common/locks';
 import { PrismaService } from '../../common/prisma.service';
@@ -318,11 +318,12 @@ export class CarePlansService {
         isActive: true,
         staff: { isActive: true },
       },
+      include: CUSTOM_ROLE_SELECT,
     });
-    if (!membership || !hasPermission(membership.role, 'follow_up:write')) {
+    if (!membership || !membershipHas(membership, 'follow_up:write')) {
       throw new BadRequestException({
         code: 'INVALID_ASSIGNEE',
-        message: '負責人必須是可以處理追蹤任務的人員（健康管理師或管理者）',
+        message: '負責人必須是可以處理追蹤任務的人員',
       });
     }
     return this.prisma.tenant(auth.clinicId, async (tx) => {

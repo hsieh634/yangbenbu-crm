@@ -200,13 +200,14 @@ model Clinic {
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  memberships    ClinicMembership[]
-  patients       Patient[]
-  auditLogs      AuditLog[]
+  memberships        ClinicMembership[]
+  patients           Patient[]
+  auditLogs          AuditLog[]
   apiKeys            ApiKey[]
   securityAlerts     SecurityAlert[]
   alertNotifications AlertNotification[]
   bulkExportJobs     BulkExportJob[]
+  customRoles        CustomRole[]
 
   @@map("clinic")
 }
@@ -235,6 +236,7 @@ model Staff {
   appointmentsAsDr   Appointment[]      @relation("AppointmentDoctor")
   visitsAsDr         Visit[]            @relation("VisitDoctor")
   apiKeys            ApiKey[]
+  customRolesCreated CustomRole[]
   securityAlerts     SecurityAlert[]    @relation("SecurityAlertActor")
   alertsAcknowledged SecurityAlert[]    @relation("SecurityAlertAck")
 
@@ -242,19 +244,47 @@ model Staff {
 }
 
 model ClinicMembership {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  clinicId  String   @map("clinic_id") @db.Uuid
-  staffId   String   @map("staff_id") @db.Uuid
-  role      Role
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  clinicId      String    @map("clinic_id") @db.Uuid
+  staffId       String    @map("staff_id") @db.Uuid
+  /// 內建角色。指定自訂角色時，這裡是自訂角色的基礎角色（決定報表範圍、交接對象等職務行為）
+  role          Role
+  /// 自訂角色：權限改以自訂角色為準
+  customRoleId  String?   @map("custom_role_id") @db.Uuid
+  roleUpdatedAt DateTime? @map("role_updated_at")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
 
-  clinic Clinic @relation(fields: [clinicId], references: [id])
-  staff  Staff  @relation(fields: [staffId], references: [id])
+  clinic     Clinic      @relation(fields: [clinicId], references: [id])
+  staff      Staff       @relation(fields: [staffId], references: [id])
+  /// 以 (clinic_id, custom_role_id) 參照，確保只能指定同一家診所的自訂角色
+  customRole CustomRole? @relation(fields: [clinicId, customRoleId], references: [clinicId, id], onDelete: Restrict)
 
   @@unique([clinicId, staffId])
   @@index([staffId])
   @@map("clinic_membership")
+}
+
+/// 診所自訂角色：以內建角色為基礎增減權限。
+/// 與 clinic_membership 相同屬於授權設定（認證時在診所範圍外讀取），不套用 RLS，查詢一律帶 clinic_id。
+model CustomRole {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clinicId    String   @map("clinic_id") @db.Uuid
+  name        String
+  description String?
+  baseRole    Role     @map("base_role")
+  permissions String[]
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  clinic      Clinic             @relation(fields: [clinicId], references: [id])
+  createdBy   Staff              @relation(fields: [createdById], references: [id])
+  memberships ClinicMembership[]
+
+  @@unique([clinicId, id])
+  @@unique([clinicId, name])
+  @@map("custom_role")
 }
 
 /// 登入 Session。id 存的是 token 的 SHA-256，資料庫外洩也無法直接冒用。
@@ -967,9 +997,9 @@ model SecurityAlert {
   createdAt        DateTime            @default(now()) @map("created_at")
   updatedAt        DateTime            @updatedAt @map("updated_at")
 
-  clinic         Clinic @relation(fields: [clinicId], references: [id])
-  actor          Staff  @relation("SecurityAlertActor", fields: [actorStaffId], references: [id])
-  acknowledgedBy Staff? @relation("SecurityAlertAck", fields: [acknowledgedById], references: [id])
+  clinic         Clinic              @relation(fields: [clinicId], references: [id])
+  actor          Staff               @relation("SecurityAlertActor", fields: [actorStaffId], references: [id])
+  acknowledgedBy Staff?              @relation("SecurityAlertAck", fields: [acknowledgedById], references: [id])
   notifications  AlertNotification[]
 
   @@unique([clinicId, kind, actorStaffId, windowStart])

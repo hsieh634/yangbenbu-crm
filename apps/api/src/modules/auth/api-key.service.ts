@@ -7,9 +7,9 @@ import {
   API_KEY_SCOPES,
   type ApiKeyScope,
   type Permission,
-  permissionsFor,
 } from '@yangbenbu/shared';
 import type { AuthContext } from '../../common/auth-context';
+import { CUSTOM_ROLE_SELECT, membershipPermissions } from '../../common/membership-permissions';
 import { PrismaService } from '../../common/prisma.service';
 
 /** IPv4-mapped IPv6（::ffff:203.0.113.10）視為 IPv4 */
@@ -66,7 +66,7 @@ export class ApiKeyService {
     if (!key.startsWith(API_KEY_PREFIX) || key.length > 100) return invalid;
     const row = await this.prisma.apiKey.findUnique({
       where: { keyHash: hashKey(key) },
-      include: { createdBy: { include: { memberships: true } } },
+      include: { createdBy: { include: { memberships: { include: CUSTOM_ROLE_SELECT } } } },
     });
     if (!row || row.revokedAt) return invalid;
     const membership = row.createdBy.memberships.find(
@@ -77,7 +77,7 @@ export class ApiKeyService {
     const scopes = row.scopes.filter((s): s is ApiKeyScope =>
       (API_KEY_SCOPES as readonly string[]).includes(s),
     );
-    const rolePermissions = new Set<Permission>(permissionsFor(membership.role));
+    const rolePermissions = new Set<Permission>(membershipPermissions(membership));
     const permissions = new Set(
       scopes.flatMap((s) => API_KEY_SCOPE_PERMISSIONS[s]).filter((p) => rolePermissions.has(p)),
     );
