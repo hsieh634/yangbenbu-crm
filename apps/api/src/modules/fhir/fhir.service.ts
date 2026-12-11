@@ -145,7 +145,10 @@ export class FhirService {
               {
                 url: 'http://fhir-registry.smarthealthit.org/StructureDefinition/oauth-uris',
                 extension: [
-                  { url: 'authorize', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/authorize` },
+                  {
+                    url: 'authorize',
+                    valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/authorize`,
+                  },
                   { url: 'token', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/token` },
                   { url: 'revoke', valueUri: `${baseUrl.replace(/\/fhir$/, '')}/smart/revoke` },
                 ],
@@ -294,13 +297,13 @@ export class FhirService {
       } else {
         // SMART App 未指定病患時預設為授權的病患本人；指定其他病患時查無結果
         patientId =
-          auth.smart && !params.patient
-            ? auth.smart.patientId
-            : parsePatientParam(params.patient);
-        const exists = inCompartment(auth, patientId) && await tx.patient.findFirst({
-          where: { id: patientId, deletedAt: null },
-          select: { id: true },
-        });
+          auth.smart && !params.patient ? auth.smart.patientId : parsePatientParam(params.patient);
+        const exists =
+          inCompartment(auth, patientId) &&
+          (await tx.patient.findFirst({
+            where: { id: patientId, deletedAt: null },
+            select: { id: true },
+          }));
         const all = exists
           ? await this.load(tx, clinic, t, { patientId, code: params.code }, baseUrl)
           : [];

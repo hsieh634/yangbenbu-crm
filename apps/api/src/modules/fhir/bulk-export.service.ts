@@ -88,7 +88,8 @@ export class BulkExportService implements OnApplicationBootstrap {
   private isRequester(job: BulkExportJob, auth: AuthContext) {
     return (
       !auth.smart &&
-      job.requestedById === auth.staffId && (job.apiKeyId ?? null) === (auth.apiKey?.id ?? null)
+      job.requestedById === auth.staffId &&
+      (job.apiKeyId ?? null) === (auth.apiKey?.id ?? null)
     );
   }
 

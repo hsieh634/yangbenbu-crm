@@ -39,8 +39,7 @@ function strings(input: unknown): Record<string, string | undefined> {
   return out;
 }
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function basicCredentials(header: string | undefined) {
   return /^Basic\s+(\S+)$/i.exec(header ?? '')?.[1];

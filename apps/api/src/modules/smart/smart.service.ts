@@ -218,7 +218,10 @@ export class SmartService {
     if (!q.state) return back('invalid_request', '缺少 state');
     if (q.aud !== fhirBaseUrl())
       return back('invalid_request', `aud 必須是 FHIR 伺服器網址 ${fhirBaseUrl()}`);
-    if (q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43,128}$/.test(q.code_challenge ?? ''))
+    if (
+      q.code_challenge_method !== 'S256' ||
+      !/^[A-Za-z0-9_-]{43,128}$/.test(q.code_challenge ?? '')
+    )
       return back('invalid_request', '需要 PKCE（code_challenge_method=S256）');
     const scopes = parseSmartScopes(q.scope ?? '', app.scopes);
     if (scopes.resources.length === 0)
@@ -350,9 +353,7 @@ export class SmartService {
         secret = decodeURIComponent(decoded.slice(i + 1));
       }
     }
-    const app = clientId
-      ? await this.prisma.smartApp.findUnique({ where: { clientId } })
-      : null;
+    const app = clientId ? await this.prisma.smartApp.findUnique({ where: { clientId } }) : null;
     if (!app || app.revokedAt) throw new OAuthError('invalid_client', '用戶端驗證失敗', 401);
     if (app.confidential && (!secret || !safeEqual(sha256(secret), app.secretHash ?? '')))
       throw new OAuthError('invalid_client', '用戶端驗證失敗', 401);
@@ -381,8 +382,7 @@ export class SmartService {
         where: { tokenHash: sha256(body.code ?? '') },
         include: { grant: true },
       });
-      if (!code || code.kind !== 'CODE' || code.grant.appId !== app.id)
-        throw invalid('授權碼無效');
+      if (!code || code.kind !== 'CODE' || code.grant.appId !== app.id) throw invalid('授權碼無效');
       if (code.usedAt) {
         await this.revokeGrantTokens(code.grantId);
         throw invalid('授權碼已使用過');

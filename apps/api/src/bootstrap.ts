@@ -69,7 +69,10 @@ export async function createApp(
       if (cors && origin) {
         void reply
           .header('access-control-allow-origin', '*')
-          .header('access-control-expose-headers', 'content-location, location, x-progress, retry-after, www-authenticate')
+          .header(
+            'access-control-expose-headers',
+            'content-location, location, x-progress, retry-after, www-authenticate',
+          )
           .header('cross-origin-resource-policy', 'cross-origin');
         if (req.method === 'OPTIONS') {
           return reply
