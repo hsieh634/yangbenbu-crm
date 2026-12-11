@@ -1,3 +1,4 @@
+import { API_KEY_RATE_LIMIT_PER_MINUTE, LOGIN_RATE_LIMIT } from '@yangbenbu/shared';
 import { z } from 'zod';
 
 const bool = z
@@ -20,6 +21,14 @@ const envSchema = z.object({
   PUBLIC_APP_URL: z.string().default('http://localhost:3100'),
   /** 公開示範站：停用會影響其他訪客的操作（例如替示範帳號啟用兩步驟驗證） */
   DEMO_MODE: bool,
+  /** 登入 API：同一個 IP 每 15 分鐘最多嘗試次數 */
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(LOGIN_RATE_LIMIT.max),
+  /** 每把介接 API 金鑰每分鐘可呼叫次數 */
+  API_KEY_RATE_LIMIT_PER_MINUTE: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(API_KEY_RATE_LIMIT_PER_MINUTE),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 

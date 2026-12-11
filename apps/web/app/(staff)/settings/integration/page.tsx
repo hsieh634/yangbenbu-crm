@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  API_KEY_RATE_LIMIT_PER_MINUTE,
   DEMO_VISITOR_DATA_TTL_HOURS,
   IMPORT_LIMITS,
   type ApiKeyCreated,
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
-import { Select } from '@/components/ui/form';
+import { Select, Textarea } from '@/components/ui/form';
 import { FieldError, Input, Label } from '@/components/ui/input';
 import { Table, Td, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
@@ -151,10 +152,72 @@ function CreatedKeyDialog({
   );
 }
 
+/** 「203.0.113.10, 10.0.0.0/8」或一行一筆 → 陣列 */
+const splitIps = (text: string) =>
+  text
+    .split(/[\s,，、]+/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+function AllowedIpsDialog({ apiKey, onClose }: { apiKey: ApiKeyItem | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  // 父層以 key 切換金鑰，開啟時帶入目前的設定
+  const [text, setText] = useState(apiKey?.allowedIps.join('\n') ?? '');
+  const save = useMutation({
+    mutationFn: () =>
+      api<{ allowedIps: string[] }>(`/integration/api-keys/${apiKey!.id}`, {
+        method: 'PATCH',
+        json: { allowedIps: splitIps(text) },
+      }),
+    onSuccess: (r) => {
+      toast(r.allowedIps.length ? '已更新允許的 IP' : '已取消 IP 限制');
+      void qc.invalidateQueries({ queryKey: ['api-keys'] });
+      onClose();
+    },
+  });
+  const error =
+    save.error instanceof ApiError
+      ? (save.error.problem?.errors?.[0]?.message ?? save.error.message)
+      : save.error?.message;
+  return (
+    <Dialog
+      open={!!apiKey}
+      onClose={onClose}
+      title={`「${apiKey?.name ?? ''}」允許的來源 IP`}
+      description="只有這些 IP 或網段能使用這把金鑰；留空代表不限制。建議填入介接廠商主機的固定 IP。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            取消
+          </Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            儲存
+          </Button>
+        </>
+      }
+    >
+      <Label htmlFor="allowedIps">一行一筆（IP 或 CIDR 網段）</Label>
+      <Textarea
+        id="allowedIps"
+        rows={4}
+        className="font-mono"
+        value={text}
+        aria-invalid={!!error}
+        placeholder={'203.0.113.10\n198.51.100.0/24'}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <FieldError>{error}</FieldError>
+    </Dialog>
+  );
+}
+
 function ApiKeysCard() {
   const qc = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState('');
+  const [ips, setIps] = useState('');
+  const [editing, setEditing] = useState<ApiKeyItem | null>(null);
   const [created, setCreated] = useState<ApiKeyCreated | null>(null);
   const [confirm, setConfirm] = useState<ApiKeyItem | null>(null);
   const keys = useQuery({
@@ -163,10 +226,14 @@ function ApiKeysCard() {
   });
   const create = useMutation({
     mutationFn: () =>
-      api<ApiKeyCreated>('/integration/api-keys', { method: 'POST', json: { name } }),
+      api<ApiKeyCreated>('/integration/api-keys', {
+        method: 'POST',
+        json: { name, allowedIps: splitIps(ips) },
+      }),
     onSuccess: (k) => {
       setCreated(k);
       setName('');
+      setIps('');
       void qc.invalidateQueries({ queryKey: ['api-keys'] });
     },
   });
@@ -203,12 +270,26 @@ function ApiKeysCard() {
               onChange={(e) => setName(e.target.value)}
             />
           </div>
+          <div className="min-w-48 flex-1">
+            <Label htmlFor="keyIps">允許的來源 IP（選填）</Label>
+            <Input
+              id="keyIps"
+              className="font-mono"
+              placeholder="例如：203.0.113.10, 198.51.100.0/24"
+              value={ips}
+              onChange={(e) => setIps(e.target.value)}
+            />
+          </div>
           <Button type="submit" disabled={create.isPending || !name.trim()}>
             <KeyRound /> 建立金鑰
           </Button>
         </form>
         <FieldError>{fieldError}</FieldError>
         {create.error && !fieldError && <Alert>{create.error.message}</Alert>}
+        <p className="text-xs text-ink-muted">
+          每把金鑰每分鐘最多呼叫 {API_KEY_RATE_LIMIT_PER_MINUTE} 次。限制來源 IP
+          後，金鑰即使外流，從其他地方也無法使用。
+        </p>
       </CardContent>
       {keys.error ? (
         <Alert className="m-4">{keys.error.message}</Alert>
@@ -222,6 +303,7 @@ function ApiKeysCard() {
             <tr>
               <Th>名稱</Th>
               <Th>金鑰</Th>
+              <Th>來源 IP</Th>
               <Th>建立</Th>
               <Th>最後使用</Th>
               <Th className="w-0" />
@@ -235,6 +317,22 @@ function ApiKeysCard() {
                 </Td>
                 <Td>
                   <code className="text-xs">{k.prefix}…</code>
+                </Td>
+                <Td className="text-xs">
+                  {k.allowedIps.length ? (
+                    <span className="font-mono">{k.allowedIps.join('、')}</span>
+                  ) : (
+                    <span className="text-ink-muted">不限制</span>
+                  )}
+                  {!k.revokedAt && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(k)}
+                      className="ml-2 whitespace-nowrap text-jade-700 hover:underline"
+                    >
+                      修改
+                    </button>
+                  )}
                 </Td>
                 <Td className="whitespace-nowrap text-xs">
                   {formatDateTime(k.createdAt)}
@@ -261,6 +359,11 @@ function ApiKeysCard() {
         </Table>
       )}
       <CreatedKeyDialog created={created} onClose={() => setCreated(null)} />
+      <AllowedIpsDialog
+        key={editing?.id ?? 'none'}
+        apiKey={editing}
+        onClose={() => setEditing(null)}
+      />
       <Dialog
         open={!!confirm}
         onClose={() => setConfirm(null)}

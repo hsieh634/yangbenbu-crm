@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { apiKeyAllowedIpsSchema } from './security';
 import type { ObservationType } from './observations';
 import type { Permission } from './permissions';
 
@@ -101,6 +102,8 @@ export const API_KEY_PREFIX = 'ybk_';
 
 export const apiKeyCreateSchema = z.object({
   name: z.string().trim().min(1, '請輸入名稱').max(50),
+  /** 允許的來源 IP 或網段；不填代表不限制 */
+  allowedIps: apiKeyAllowedIpsSchema.optional().default([]),
 });
 export type ApiKeyCreateInput = z.input<typeof apiKeyCreateSchema>;
 
@@ -113,6 +116,7 @@ export interface ApiKeyItem {
   createdBy: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  allowedIps: string[];
 }
 
 export interface ApiKeyCreated extends ApiKeyItem {

@@ -1,8 +1,38 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { BlockList, isIPv4, isIPv6 } from 'node:net';
 import { Injectable } from '@nestjs/common';
 import { API_KEY_PERMISSIONS, API_KEY_PREFIX } from '@yangbenbu/shared';
 import type { AuthContext } from '../../common/auth-context';
 import { PrismaService } from '../../common/prisma.service';
+
+/** IPv4-mapped IPv6（::ffff:203.0.113.10）視為 IPv4 */
+export function normalizeIp(ip: string | null | undefined): string | null {
+  if (!ip) return null;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  return mapped ?? ip;
+}
+
+/** 來源 IP 是否在允許清單內（清單為空代表不限制） */
+export function ipAllowed(ip: string | null | undefined, allowed: string[]): boolean {
+  if (allowed.length === 0) return true;
+  const addr = normalizeIp(ip);
+  if (!addr) return false;
+  const type = isIPv4(addr) ? 'ipv4' : isIPv6(addr) ? 'ipv6' : null;
+  if (!type) return false;
+  const list = new BlockList();
+  for (const entry of allowed) {
+    const [net, prefix] = entry.split('/');
+    const netType = isIPv4(net!) ? 'ipv4' : 'ipv6';
+    if (prefix === undefined) list.addAddress(net!, netType);
+    else list.addSubnet(net!, Number(prefix), netType);
+  }
+  return list.check(addr, type);
+}
+
+export type ApiKeyAuthResult =
+  | { ok: true; auth: AuthContext }
+  | { ok: false; reason: 'invalid' }
+  | { ok: false; reason: 'ip_not_allowed'; auth: AuthContext; ip: string | null };
 
 const hashKey = (key: string) => createHash('sha256').update(key).digest('base64url');
 /** lastUsedAt 最多每分鐘更新一次 */
@@ -23,22 +53,20 @@ export class ApiKeyService {
     return { key, prefix: key.slice(0, API_KEY_PREFIX.length + 6), keyHash: hashKey(key) };
   }
 
-  async authenticate(key: string): Promise<AuthContext | null> {
-    if (!key.startsWith(API_KEY_PREFIX) || key.length > 100) return null;
+  async authenticate(key: string, ip: string | null): Promise<ApiKeyAuthResult> {
+    const invalid = { ok: false, reason: 'invalid' } as const;
+    if (!key.startsWith(API_KEY_PREFIX) || key.length > 100) return invalid;
     const row = await this.prisma.apiKey.findUnique({
       where: { keyHash: hashKey(key) },
       include: { createdBy: { include: { memberships: true } } },
     });
-    if (!row || row.revokedAt) return null;
+    if (!row || row.revokedAt) return invalid;
     const membership = row.createdBy.memberships.find(
       (m) => m.clinicId === row.clinicId && m.isActive,
     );
-    if (!row.createdBy.isActive || !membership) return null;
+    if (!row.createdBy.isActive || !membership) return invalid;
 
-    if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
-      await this.prisma.apiKey.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
-    }
-    return {
+    const auth: AuthContext = {
       sessionId: `api-key:${row.id}`,
       staffId: row.createdById,
       staffName: row.createdBy.name,
@@ -48,5 +76,13 @@ export class ApiKeyService {
       mfaEnabled: true,
       apiKey: { id: row.id, name: row.name },
     };
+    if (!ipAllowed(ip, row.allowedIps)) {
+      return { ok: false, reason: 'ip_not_allowed', auth, ip: normalizeIp(ip) };
+    }
+
+    if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
+      await this.prisma.apiKey.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
+    }
+    return { ok: true, auth };
   }
 }

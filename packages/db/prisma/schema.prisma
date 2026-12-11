@@ -143,6 +143,22 @@ enum MessageStatus {
   SKIPPED
 }
 
+enum SecurityAlertKind {
+  /// 短時間查看大量不同病患
+  BULK_PATIENT_ACCESS
+  /// 深夜（診所時間 22:00–06:00）查看病患資料
+  AFTER_HOURS_ACCESS
+  /// 短時間多次被權限拒絕
+  REPEATED_DENIED
+  /// 帳號因多次登入失敗被鎖定
+  ACCOUNT_LOCKED
+}
+
+enum SecurityAlertStatus {
+  OPEN
+  ACKNOWLEDGED
+}
+
 enum PackageUsageKind {
   DEDUCT
   REVERSAL
@@ -165,10 +181,11 @@ model Clinic {
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  memberships ClinicMembership[]
-  patients    Patient[]
-  auditLogs   AuditLog[]
-  apiKeys     ApiKey[]
+  memberships    ClinicMembership[]
+  patients       Patient[]
+  auditLogs      AuditLog[]
+  apiKeys        ApiKey[]
+  securityAlerts SecurityAlert[]
 
   @@map("clinic")
 }
@@ -191,12 +208,14 @@ model Staff {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  memberships      ClinicMembership[]
-  sessions         Session[]
-  schedules        DoctorSchedule[]
-  appointmentsAsDr Appointment[]      @relation("AppointmentDoctor")
-  visitsAsDr       Visit[]            @relation("VisitDoctor")
-  apiKeys          ApiKey[]
+  memberships        ClinicMembership[]
+  sessions           Session[]
+  schedules          DoctorSchedule[]
+  appointmentsAsDr   Appointment[]      @relation("AppointmentDoctor")
+  visitsAsDr         Visit[]            @relation("VisitDoctor")
+  apiKeys            ApiKey[]
+  securityAlerts     SecurityAlert[]    @relation("SecurityAlertActor")
+  alertsAcknowledged SecurityAlert[]    @relation("SecurityAlertAck")
 
   @@map("staff")
 }
@@ -250,6 +269,8 @@ model ApiKey {
   createdAt   DateTime  @default(now()) @map("created_at")
   lastUsedAt  DateTime? @map("last_used_at")
   revokedAt   DateTime? @map("revoked_at")
+  /// 允許呼叫的來源 IP 或網段（CIDR）；空陣列代表不限制
+  allowedIps  String[]  @default([]) @map("allowed_ips")
 
   clinic    Clinic @relation(fields: [clinicId], references: [id])
   createdBy Staff  @relation(fields: [createdById], references: [id])
@@ -898,4 +919,34 @@ model OutboundMessage {
   @@index([status, nextAttemptAt])
   @@index([clinicId, patientId, createdAt(sort: Desc)])
   @@map("outbound_message")
+}
+
+/// 異常存取告警：Worker 定時掃描稽核紀錄產生，管理者確認後結案
+model SecurityAlert {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  clinicId         String              @map("clinic_id") @db.Uuid
+  kind             SecurityAlertKind
+  /// 觸發的員工（帳號鎖定時為被鎖定的帳號）
+  actorStaffId     String              @map("actor_staff_id") @db.Uuid
+  /// 偵測時段（固定 15 分鐘一段），同一員工同一時段同一種告警只有一筆
+  windowStart      DateTime            @map("window_start")
+  windowEnd        DateTime            @map("window_end")
+  /// 觸發次數（例如不同病患數、拒絕次數）
+  count            Int
+  /// 補充資訊（不含個資：只放病患數、動作種類、IP）
+  details          Json?
+  status           SecurityAlertStatus @default(OPEN)
+  acknowledgedById String?             @map("acknowledged_by_id") @db.Uuid
+  acknowledgedAt   DateTime?           @map("acknowledged_at")
+  note             String?
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  clinic         Clinic @relation(fields: [clinicId], references: [id])
+  actor          Staff  @relation("SecurityAlertActor", fields: [actorStaffId], references: [id])
+  acknowledgedBy Staff? @relation("SecurityAlertAck", fields: [acknowledgedById], references: [id])
+
+  @@unique([clinicId, kind, actorStaffId, windowStart])
+  @@index([clinicId, status, createdAt(sort: Desc)])
+  @@map("security_alert")
 }

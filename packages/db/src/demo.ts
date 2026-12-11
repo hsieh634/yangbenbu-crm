@@ -38,6 +38,7 @@ import { encryptField, hashField } from './field-crypto';
 import { createAfterVisitTask, createPackageReminders } from './follow-ups';
 import { queueDailyReminders } from './line';
 import { hashPassword } from './password';
+import { detectSecurityAlerts } from './security-alerts';
 import { withTenant, type TenantTx } from './tenant';
 
 export const DEMO_PASSWORD = 'Demo1234!';
@@ -816,6 +817,86 @@ export async function seedDemo(prisma: PrismaClient, opts: SeedOptions): Promise
   await bindDemoLine();
   await runDemoTick(prisma, now);
   log('今天起一週的示範預約完成');
+
+  // 安全告警範例：只在第一家示範診所、只建立一次
+  const first = await loadClinicCtx(prisma, DEMO_CLINICS[0]!.slug);
+  await withTenant(prisma, first.id, (tx) =>
+    seedSecurityAlerts(tx, first, localDate(now, first.tz)),
+  );
+}
+
+/**
+ * 示範用的安全告警：先寫入對應的稽核紀錄，再以正式的偵測規則產生告警，
+ * 試用者點「查看稽核紀錄」時看到的內容與告警一致。
+ */
+/** 示範告警使用的來源 IP，用來和試用者自己觸發的告警區分 */
+const DEMO_ALERT_IP = '114.32.18.77';
+
+async function seedSecurityAlerts(tx: TenantTx, ctx: ClinicCtx, today: string) {
+  if ((await tx.securityAlert.count()) > 0) return;
+  const doctor = ctx.doctors[1]?.id ?? ctx.staffByRole.DOCTOR;
+  const frontDesk = ctx.staffByRole.FRONT_DESK;
+  const admin = ctx.staffByRole.ADMIN;
+  if (!doctor || !frontDesk || !admin) return;
+  const patients = await tx.patient.findMany({
+    where: { deletedAt: null },
+    select: { id: true },
+    orderBy: { chartNo: 'asc' },
+    take: 7,
+  });
+
+  // 昨晚 23:10 起，醫師在家查看了 7 位病患 → 待處理
+  const night = zonedDateTime(addDays(today, -1), 23 * 60 + 10, ctx.tz);
+  await tx.auditLog.createMany({
+    data: patients.map((p, i) => ({
+      clinicId: ctx.id,
+      actorStaffId: doctor,
+      actorRole: 'DOCTOR' as const,
+      action: i % 3 === 2 ? 'patient.visits.read' : 'patient.read',
+      outcome: 'SUCCESS' as const,
+      resourceType: 'Patient',
+      resourceId: p.id,
+      patientId: p.id,
+      ip: DEMO_ALERT_IP,
+      createdAt: new Date(night.getTime() + i * 47_000),
+    })),
+  });
+  await detectSecurityAlerts(tx, ctx.id, {
+    now: new Date(night.getTime() + 10 * 60_000),
+    timezone: ctx.tz,
+  });
+
+  // 三天前下午，櫃檯連續嘗試開啟稽核紀錄與報表 → 已確認
+  const afternoon = zonedDateTime(addDays(today, -3), 14 * 60 + 20, ctx.tz);
+  await tx.auditLog.createMany({
+    data: Array.from({ length: 11 }, (_, i) => ({
+      clinicId: ctx.id,
+      actorStaffId: frontDesk,
+      actorRole: 'FRONT_DESK' as const,
+      action: 'access.denied',
+      outcome: 'DENIED' as const,
+      metadata: {
+        missing: [i % 2 ? 'audit:read' : 'integration:manage'],
+        method: 'GET',
+        route: i % 2 ? '/api/v1/audit-logs' : '/api/v1/integration/api-keys',
+      },
+      ip: '61.220.5.12',
+      createdAt: new Date(afternoon.getTime() + i * 20_000),
+    })),
+  });
+  await detectSecurityAlerts(tx, ctx.id, {
+    now: new Date(afternoon.getTime() + 10 * 60_000),
+    timezone: ctx.tz,
+  });
+  await tx.securityAlert.updateMany({
+    where: { kind: 'REPEATED_DENIED', actorStaffId: frontDesk },
+    data: {
+      status: 'ACKNOWLEDGED',
+      acknowledgedById: admin,
+      acknowledgedAt: new Date(afternoon.getTime() + 2 * 3600_000),
+      note: '新進櫃檯人員在熟悉系統，已說明各角色可使用的功能',
+    },
+  });
 }
 
 async function progressDay(tx: TenantTx, ctx: ClinicCtx, date: string, now: Date) {
@@ -872,6 +953,17 @@ export async function cleanupDemoVisitorData(
         data: { status: 'CANCELLED', cancelReason: '病患資料已刪除', cancelledAt: now },
       });
     }
+    // 試用者確認過的示範告警重新打開，下一位試用者仍看得到「待處理」的範例；
+    // 以來源 IP 辨認示範告警，試用者自己觸發的告警照常保留確認結果
+    await tx.securityAlert.updateMany({
+      where: {
+        status: 'ACKNOWLEDGED',
+        kind: 'AFTER_HOURS_ACCESS',
+        acknowledgedAt: { lt: before },
+        details: { path: ['ips'], array_contains: [DEMO_ALERT_IP] },
+      },
+      data: { status: 'OPEN', acknowledgedById: null, acknowledgedAt: null, note: null },
+    });
     return rows.length;
   });
   return { revokedKeys, removedPatients };

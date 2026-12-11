@@ -13,3 +13,4 @@ export {
   runDemoTick,
   seedDemo,
 } from './demo';
+export * from './security-alerts';

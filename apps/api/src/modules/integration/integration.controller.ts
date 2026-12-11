@@ -7,6 +7,7 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Res,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import {
   type ApiKeyItem,
   FHIR_CONTENT_TYPE,
   apiKeyCreateSchema,
+  apiKeyUpdateSchema,
   patientImportRequestSchema,
 } from '@yangbenbu/shared';
 import type { FastifyReply } from 'fastify';
@@ -61,6 +63,7 @@ export class IntegrationController {
       createdBy: r.createdBy.name,
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
       revokedAt: r.revokedAt?.toISOString() ?? null,
+      allowedIps: r.allowedIps,
     }));
   }
 
@@ -95,13 +98,14 @@ export class IntegrationController {
         prefix,
         keyHash,
         createdById: auth.staffId,
+        allowedIps: body.allowedIps,
       },
     });
     await this.prisma.tenant(auth.clinicId, (tx) =>
       this.audit.log(tx, auth, meta, 'api_key.create', {
         resourceType: 'ApiKey',
         resourceId: row.id,
-        metadata: { name: row.name, prefix },
+        metadata: { name: row.name, prefix, allowedIps: row.allowedIps },
       }),
     );
     return {
@@ -113,7 +117,32 @@ export class IntegrationController {
       createdBy: auth.staffName,
       lastUsedAt: null,
       revokedAt: null,
+      allowedIps: row.allowedIps,
     };
+  }
+
+  /** 修改允許的來源 IP（空陣列代表不限制） */
+  @Patch('integration/api-keys/:id')
+  @RequirePermissions('integration:manage')
+  async updateKey(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Param('id', UuidPipe) id: string,
+    @Body(new ZodPipe(apiKeyUpdateSchema)) body: z.output<typeof apiKeyUpdateSchema>,
+  ): Promise<{ allowedIps: string[] }> {
+    const row = await this.prisma.apiKey.findFirst({ where: { id, clinicId: auth.clinicId } });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: '找不到這把金鑰' });
+    if (row.revokedAt)
+      throw new ConflictException({ code: 'API_KEY_REVOKED', message: '這把金鑰已撤銷' });
+    await this.prisma.apiKey.update({ where: { id }, data: { allowedIps: body.allowedIps } });
+    await this.prisma.tenant(auth.clinicId, (tx) =>
+      this.audit.log(tx, auth, meta, 'api_key.update', {
+        resourceType: 'ApiKey',
+        resourceId: id,
+        metadata: { name: row.name, before: row.allowedIps, after: body.allowedIps },
+      }),
+    );
+    return { allowedIps: body.allowedIps };
   }
 
   @Delete('integration/api-keys/:id')

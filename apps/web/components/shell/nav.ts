@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Network,
   ScrollText,
+  ShieldAlert,
   Settings2,
   Users,
   UserCog,
@@ -23,6 +24,8 @@ export interface NavItem {
   permission?: Permission;
   /** 尚未開發的功能顯示預計的開發階段 */
   phase?: number;
+  /** 顯示待處理數量的徽章 */
+  badge?: 'securityAlerts';
 }
 
 export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
@@ -63,6 +66,13 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
         permission: 'integration:manage',
       },
       { href: '/settings/staff', label: '員工帳號', icon: UserCog, permission: 'staff:manage' },
+      {
+        href: '/security-alerts',
+        label: '安全告警',
+        icon: ShieldAlert,
+        permission: 'audit:read',
+        badge: 'securityAlerts',
+      },
       { href: '/audit', label: '稽核紀錄', icon: ScrollText, permission: 'audit:read' },
       { href: '/settings/security', label: '帳號安全', icon: KeyRound },
     ],

@@ -2,8 +2,10 @@
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ROLE_LABELS, type AuditLogEntry, type Paginated, type Role } from '@yangbenbu/shared';
+import { X } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { Pagination } from '@/components/pagination';
 import { RequirePermission } from '@/components/shell/guards';
 import { Badge } from '@/components/ui/badge';
@@ -29,13 +31,18 @@ const OUTCOME = {
 } as const;
 
 function AuditList() {
+  const router = useRouter();
+  const params = useSearchParams();
+  // 從安全告警點進來時，只看這位人員的紀錄
+  const actorStaffId = params.get('actor') ?? undefined;
+  const actorName = params.get('actorName');
   const [action, setAction] = useState('');
   const [page, setPage] = useState(1);
   const { data, isPending, error, isPlaceholderData } = useQuery({
-    queryKey: ['audit-logs', { action, page }],
+    queryKey: ['audit-logs', { action, page, actorStaffId }],
     queryFn: () =>
       api<Paginated<AuditLogEntry>>(
-        `/audit-logs${queryString({ action, page, pageSize: PAGE_SIZE })}`,
+        `/audit-logs${queryString({ action, page, pageSize: PAGE_SIZE, actorStaffId })}`,
       ),
     placeholderData: keepPreviousData,
   });
@@ -46,6 +53,26 @@ function AuditList() {
         title="稽核紀錄"
         description="誰在什麼時間看了或改了哪位病患的資料。紀錄只能新增，任何人（包含管理者）都無法修改或刪除。"
       />
+
+      {actorStaffId && (
+        <div className="mb-3 flex items-center gap-2 text-sm">
+          <span className="text-ink-muted">只看</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-jade-50 px-3 py-1 text-jade-700 ring-1 ring-jade-100">
+            {actorName ?? '指定人員'}
+            <button
+              type="button"
+              aria-label="取消人員篩選"
+              onClick={() => {
+                setPage(1);
+                router.replace('/audit');
+              }}
+              className="rounded-full p-0.5 hover:bg-jade-100"
+            >
+              <X className="size-3.5" />
+            </button>
+          </span>
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap gap-2" role="tablist">
         {FILTERS.map((f) => (
@@ -158,7 +185,9 @@ function AuditList() {
 export default function AuditPage() {
   return (
     <RequirePermission permission="audit:read">
-      <AuditList />
+      <Suspense>
+        <AuditList />
+      </Suspense>
     </RequirePermission>
   );
 }

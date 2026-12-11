@@ -191,6 +191,23 @@ export class AuthService {
       metadata: { reason, attempt: count, locked: lock },
       meta,
     });
+    // 帳號鎖定：在員工任職的每家診所留下紀錄，讓各診所管理者都收到告警
+    if (lock) {
+      const memberships = await this.prisma.clinicMembership.findMany({
+        where: { staffId, isActive: true },
+        select: { clinicId: true },
+      });
+      for (const m of memberships) {
+        await this.audit.record({
+          clinicId: m.clinicId,
+          actorStaffId: staffId,
+          action: 'auth.account_locked',
+          outcome: 'FAILURE',
+          metadata: { reason, lockedMinutes: LOCKOUT_MINUTES },
+          meta,
+        });
+      }
+    }
   }
 
   async me(auth: AuthContext): Promise<MeResponse> {

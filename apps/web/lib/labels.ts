@@ -80,6 +80,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'api_key.revoke': '撤銷介接 API 金鑰',
   'patient.import': '匯入 HIS 病患名單',
   'access.denied': '越權嘗試',
+  'api_key.update': '修改 API 金鑰允許的 IP',
+  'auth.account_locked': '帳號被鎖定',
+  'security_alert.acknowledge': '確認安全告警',
 };
 
 export const FIELD_LABELS: Record<string, string> = {

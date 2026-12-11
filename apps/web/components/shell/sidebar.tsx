@@ -1,11 +1,33 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { api } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { Logo } from './logo';
 import { NAV_SECTIONS } from './nav';
+
+export const SECURITY_ALERT_SUMMARY_KEY = ['security-alerts', 'summary'];
+
+/** 未處理的安全告警數（每分鐘更新） */
+function SecurityAlertBadge() {
+  const { data } = useQuery({
+    queryKey: SECURITY_ALERT_SUMMARY_KEY,
+    queryFn: () => api<{ open: number }>('/security/alerts/summary'),
+    refetchInterval: 60_000,
+  });
+  if (!data?.open) return null;
+  return (
+    <span
+      className="min-w-5 rounded-full bg-danger px-1.5 py-0.5 text-center text-[11px] font-semibold text-white"
+      aria-label={`${data.open} 筆未處理`}
+    >
+      {data.open > 99 ? '99+' : data.open}
+    </span>
+  );
+}
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
@@ -43,6 +65,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                       >
                         <item.icon className="size-4 shrink-0" />
                         <span className="flex-1">{item.label}</span>
+                        {item.badge === 'securityAlerts' && <SecurityAlertBadge />}
                         {item.phase && (
                           <span className="rounded bg-jade-900/50 px-1.5 py-0.5 text-[10px] text-jade-200/80">
                             P{item.phase}

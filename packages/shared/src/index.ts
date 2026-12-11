@@ -18,3 +18,4 @@ export * from './reports';
 export * from './me';
 export * from './fhir';
 export * from './imports';
+export * from './security';

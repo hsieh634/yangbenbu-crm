@@ -3,6 +3,7 @@ import { lineDispatch } from './line-dispatch';
 import { lineReminders } from './line-reminders';
 import { noShow } from './no-show';
 import { packageReminders } from './package-reminders';
+import { securityScan } from './security-scan';
 import { sessionCleanup } from './session-cleanup';
 import type { JobDefinition } from './types';
 
@@ -16,4 +17,5 @@ export const JOBS: JobDefinition[] = [
   lineReminders,
   lineDispatch,
   demoTick,
+  securityScan,
 ];

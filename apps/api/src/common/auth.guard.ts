@@ -2,16 +2,26 @@ import {
   type CanActivate,
   type ExecutionContext,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { permissionsFor } from '@yangbenbu/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../config/env';
+import { AuditService, withApiKey } from '../modules/audit/audit.service';
 import { ApiKeyService } from '../modules/auth/api-key.service';
 import { SessionService } from '../modules/auth/session.service';
-import { ALLOW_API_KEY, ALLOW_MFA_ENROLLMENT, ALLOW_MFA_PENDING, IS_PUBLIC } from './decorators';
+import { RateLimitService } from './rate-limit.service';
+import {
+  ALLOW_API_KEY,
+  ALLOW_MFA_ENROLLMENT,
+  ALLOW_MFA_PENDING,
+  IS_PUBLIC,
+  requestMeta,
+} from './decorators';
 
 /**
  * 全域認證守衛：
@@ -25,6 +35,8 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
     private readonly apiKeys: ApiKeyService,
+    private readonly rateLimit: RateLimitService,
+    private readonly audit: AuditService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -37,13 +49,49 @@ export class AuthGuard implements CanActivate {
     // 介接 API 金鑰：只有標示 @AllowApiKey() 的端點（FHIR 唯讀 API）接受
     const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     if (bearer && flag(ALLOW_API_KEY)) {
-      const auth = await this.apiKeys.authenticate(bearer);
-      if (!auth)
+      const result = await this.apiKeys.authenticate(bearer, req.ip ?? null);
+      if (!result.ok && result.reason === 'invalid')
         throw new UnauthorizedException({
           code: 'INVALID_API_KEY',
           message: 'API 金鑰無效或已撤銷',
         });
-      req.auth = auth;
+      if (!result.ok) {
+        await this.audit.record({
+          clinicId: result.auth.clinicId,
+          actorStaffId: result.auth.staffId,
+          actorRole: result.auth.role,
+          action: 'access.denied',
+          outcome: 'DENIED',
+          metadata: withApiKey(result.auth, { reason: 'ip_not_allowed', route: req.url }),
+          meta: requestMeta(req),
+        });
+        throw new ForbiddenException({
+          code: 'API_KEY_IP_NOT_ALLOWED',
+          message: `這把 API 金鑰不允許從 ${result.ip ?? '此'} IP 呼叫`,
+        });
+      }
+
+      // 每把金鑰每分鐘的呼叫上限
+      const reply = ctx.switchToHttp().getResponse<FastifyReply>();
+      const rl = this.rateLimit.hit(
+        `api-key:${result.auth.apiKey!.id}`,
+        env().API_KEY_RATE_LIMIT_PER_MINUTE,
+        60_000,
+      );
+      reply.header('RateLimit-Limit', rl.limit);
+      reply.header('RateLimit-Remaining', rl.remaining);
+      reply.header('RateLimit-Reset', rl.resetSeconds);
+      if (!rl.allowed) {
+        reply.header('Retry-After', rl.resetSeconds);
+        throw new HttpException(
+          {
+            code: 'RATE_LIMITED',
+            message: `呼叫太頻繁：每分鐘最多 ${rl.limit} 次，請 ${rl.resetSeconds} 秒後再試`,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      req.auth = result.auth;
       return true;
     }
 
