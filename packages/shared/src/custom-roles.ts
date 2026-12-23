@@ -31,6 +31,7 @@ export const BASE_ONLY_PERMISSIONS: readonly Permission[] = [
   'audit:read',
   'data:export',
   'data:import',
+  'his:write',
 ];
 
 /** 以 base 為基礎時可以勾選的權限 */
@@ -118,6 +119,7 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
       'audit:read',
       'data:export',
       'data:import',
+      'his:write',
       'integration:manage',
       'staff:manage',
     ],

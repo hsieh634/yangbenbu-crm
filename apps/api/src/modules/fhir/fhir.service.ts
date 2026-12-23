@@ -119,7 +119,10 @@ export class FhirService {
       date: new Date().toISOString().slice(0, 10),
       kind: 'instance',
       software: { name: '養本簿 CRM' },
-      implementation: { description: '養本簿 FHIR 唯讀 API', url: baseUrl },
+      implementation: {
+        description: '養本簿 FHIR API（讀取；HIS 可回寫健康數據與就診狀態）',
+        url: baseUrl,
+      },
       fhirVersion: FHIR_VERSION,
       instantiates: ['http://hl7.org/fhir/uv/bulkdata/CapabilityStatement/bulk-data'],
       format: ['json'],
@@ -156,7 +159,8 @@ export class FhirService {
             ],
             description:
               '1. 診所管理者建立的 API 金鑰：Authorization: Bearer ybk_...（唯讀，不含完整身分證字號）。' +
-              '2. SMART on FHIR：病患在 LINE 病患端授權的 App，只能讀取病患本人的資料（探索文件：.well-known/smart-configuration）',
+              '2. HIS 回寫：具「HIS 回寫」範圍的金鑰可新增 Observation（If-None-Exist 防重複）、更新 Encounter 的狀態與 HIS 就診序號（If-Match 版本比對）。' +
+              '3. SMART on FHIR：病患在 LINE 病患端授權的 App，只能讀取病患本人的資料（探索文件：.well-known/smart-configuration）',
           },
           operation: [
             {
@@ -167,7 +171,15 @@ export class FhirService {
           resource: (Object.keys(FHIR_RESOURCES) as FhirResourceType[]).map((type) => ({
             type,
             supportedProfile: PROFILE_OF[type] ? [PROFILE_OF[type]] : undefined,
-            interaction: [{ code: 'read' }, { code: 'search-type' }],
+            interaction: [
+              { code: 'read' },
+              { code: 'search-type' },
+              // HIS 回寫：新增健康數據、更新就診狀態與 HIS 就診序號
+              ...(type === 'Observation' ? [{ code: 'create' }] : []),
+              ...(type === 'Encounter' ? [{ code: 'update' }] : []),
+            ],
+            conditionalCreate: type === 'Observation' ? true : undefined,
+            versioning: type === 'Encounter' ? 'versioned-update' : undefined,
             searchParam:
               searchParams[type] ??
               ((PATIENT_SCOPED as readonly string[]).includes(type)

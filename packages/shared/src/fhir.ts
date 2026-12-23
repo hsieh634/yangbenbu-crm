@@ -75,7 +75,7 @@ export const LOINC_DIASTOLIC = '8462-4';
 export interface FhirResource {
   resourceType: string;
   id?: string;
-  meta?: { profile?: string[]; lastUpdated?: string };
+  meta?: { versionId?: string; profile?: string[]; lastUpdated?: string };
   [key: string]: unknown;
 }
 
@@ -104,14 +104,17 @@ export const API_KEY_PREFIX = 'ybk_';
  * 金鑰權限範圍。建立時勾選，之後不能修改（要改就換一把金鑰），
  * 實際權限另與建立者目前的角色取交集。
  */
-export const API_KEY_SCOPES = ['fhir:read', 'import:write'] as const;
+export const API_KEY_SCOPES = ['fhir:read', 'fhir:write', 'import:write'] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
   'fhir:read': '讀取 FHIR 資料',
+  'fhir:write': 'HIS 回寫（FHIR）',
   'import:write': 'HIS 資料匯入',
 };
 export const API_KEY_SCOPE_PERMISSIONS: Record<ApiKeyScope, readonly Permission[]> = {
   'fhir:read': API_KEY_PERMISSIONS,
+  // 只能以 FHIR 新增健康數據、把就診標為完成／取消並填 HIS 就診序號；不能讀取、也不能呼叫其他 API
+  'fhir:write': ['his:write'],
   'import:write': ['data:import'],
 };
 

@@ -38,6 +38,7 @@ export const PERMISSIONS = {
   'audit:read': '檢視稽核紀錄',
   'data:export': '匯出資料（FHIR）',
   'data:import': '匯入病患資料（HIS CSV）',
+  'his:write': 'HIS 回寫（FHIR：健康數據、就診完成）',
   'integration:manage': '管理介接 API 金鑰',
 } as const;
 

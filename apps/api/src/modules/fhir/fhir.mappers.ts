@@ -144,7 +144,12 @@ export function toFhirEncounter(
   return {
     resourceType: 'Encounter',
     id: v.id,
-    meta: { profile: [TWCORE_PROFILES.Encounter], lastUpdated: v.updatedAt.toISOString() },
+    meta: {
+      // 版本號：寫入 API 以 If-Match 比對，避免覆蓋別人剛做的修改
+      versionId: String(v.updatedAt.getTime()),
+      profile: [TWCORE_PROFILES.Encounter],
+      lastUpdated: v.updatedAt.toISOString(),
+    },
     identifier: v.hisVisitNo
       ? [{ system: clinicIdentifierSystem(clinic.slug, 'his-visit-no'), value: v.hisVisitNo }]
       : undefined,
@@ -181,6 +186,15 @@ export function toFhirObservation(o: Observation): FhirResource {
     resourceType: 'Observation',
     id: o.id,
     meta: { profile: [fhir.profile] },
+    // HIS 回寫的資料保留 HIS 的 identifier，方便對照
+    identifier: o.hisIdentifier
+      ? [
+          {
+            system: o.hisIdentifier.slice(0, o.hisIdentifier.indexOf('|')),
+            value: o.hisIdentifier.slice(o.hisIdentifier.indexOf('|') + 1),
+          },
+        ]
+      : undefined,
     status: 'final',
     category: [{ coding: [{ system: FHIR_SYSTEMS.observationCategory, code: fhir.category }] }],
     code: loinc(spec.loinc, spec.label),

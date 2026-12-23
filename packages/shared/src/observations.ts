@@ -17,7 +17,7 @@ export const OBSERVATION_TYPES = {
 export type ObservationType = keyof typeof OBSERVATION_TYPES;
 export const OBSERVATION_TYPE_KEYS = Object.keys(OBSERVATION_TYPES) as ObservationType[];
 
-export const OBSERVATION_SOURCES = ['CLINIC', 'PATIENT'] as const;
+export const OBSERVATION_SOURCES = ['CLINIC', 'PATIENT', 'HIS'] as const;
 export type ObservationSource = (typeof OBSERVATION_SOURCES)[number];
 
 export const observationCreateSchema = z

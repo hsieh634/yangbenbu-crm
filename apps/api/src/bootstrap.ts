@@ -98,6 +98,14 @@ export async function createApp(
       }
     });
 
+  // FHIR 寫入 API 的標準內容類型
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addContentTypeParser(
+    'application/fhir+json',
+    { parseAs: 'string' },
+    fastify.getDefaultJsonParser('error', 'error'),
+  );
+
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
   return app;

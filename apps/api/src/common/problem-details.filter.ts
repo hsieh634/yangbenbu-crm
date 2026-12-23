@@ -15,6 +15,9 @@ const FHIR_ISSUE_CODES: Record<number, string> = {
   401: 'login',
   403: 'forbidden',
   404: 'not-found',
+  409: 'conflict',
+  412: 'conflict',
+  422: 'processing',
   429: 'throttled',
 };
 
@@ -39,6 +42,8 @@ const TITLES: Record<number, string> = {
   403: '沒有權限',
   404: '找不到資料',
   409: '資料衝突',
+  412: '資料版本不符',
+  422: '資料內容無法處理',
   423: '帳號已鎖定',
   429: '請求過於頻繁',
   500: '系統發生錯誤',

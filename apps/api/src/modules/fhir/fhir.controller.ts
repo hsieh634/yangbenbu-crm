@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -7,6 +8,8 @@ import {
   Headers,
   HttpCode,
   Param,
+  Post,
+  Put,
   Query,
   Req,
   Res,
@@ -18,11 +21,19 @@ import {
 } from '@yangbenbu/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContext, RequestMeta } from '../../common/auth-context';
-import { AllowApiKey, AllowSmart, CurrentAuth, Public, ReqMeta } from '../../common/decorators';
+import {
+  AllowApiKey,
+  AllowSmart,
+  CurrentAuth,
+  Public,
+  ReqMeta,
+  RequirePermissions,
+} from '../../common/decorators';
 import { UuidPipe } from '../../common/uuid.pipe';
 import { env } from '../../config/env';
 import { BulkExportService } from './bulk-export.service';
 import { fhirBaseUrl } from './fhir-base-url';
+import { FhirWriteService } from './fhir-write.service';
 import { FhirService, type SearchParams } from './fhir.service';
 
 export { fhirBaseUrl } from './fhir-base-url';
@@ -55,7 +66,51 @@ export class FhirController {
   constructor(
     private readonly fhir: FhirService,
     private readonly bulk: BulkExportService,
+    private readonly writer: FhirWriteService,
   ) {}
+
+  // ── 寫入（HIS 回寫）：需要「HIS 回寫」範圍的金鑰，或具相同權限的員工 ───────────
+
+  /** 新增健康數據；If-None-Exist: identifier=system|value 為條件式新增（重送不會重複） */
+  @Post('Observation')
+  @RequirePermissions('his:write')
+  async createObservation(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Body() body: unknown,
+    @Headers('if-none-exist') ifNoneExist: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const { created, resource } = await this.writer.createObservation(
+      auth,
+      meta,
+      body,
+      ifNoneExist,
+    );
+    void reply
+      .status(created ? 201 : 200)
+      .header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`)
+      .header('location', `${fhirBaseUrl()}/Observation/${resource.id}`);
+    return resource;
+  }
+
+  /** 就診完成／取消與 HIS 就診序號；If-Match: W/"版本" 不符時回 412 */
+  @Put('Encounter/:id')
+  @RequirePermissions('his:write')
+  async updateEncounter(
+    @CurrentAuth() auth: AuthContext,
+    @ReqMeta() meta: RequestMeta,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const resource = await this.writer.updateEncounter(auth, meta, id, body, ifMatch);
+    const version = resource.meta?.versionId;
+    void reply.header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`);
+    if (version) void reply.header('etag', `W/"${version}"`);
+    return resource;
+  }
 
   // ── Bulk Data（$export）：大型診所的非同步匯出 ───────────────────
   // 依 FHIR Bulk Data Access IG：Prefer: respond-async → 202 + Content-Location，輪詢狀態，下載 NDJSON
@@ -199,13 +254,18 @@ export class FhirController {
 
   @Get(':type/:id')
   @Header('content-type', `${FHIR_CONTENT_TYPE}; charset=utf-8`)
-  read(
+  async read(
     @CurrentAuth() auth: AuthContext,
     @ReqMeta() meta: RequestMeta,
     @Param('type') type: string,
     @Param('id') id: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return this.fhir.read(auth, meta, type, id, fhirBaseUrl());
+    const resource = await this.fhir.read(auth, meta, type, id, fhirBaseUrl());
+    // 有版本號的資源（Encounter）回傳 ETag，寫入時以 If-Match 帶回
+    const version = resource.meta?.versionId;
+    if (version) void reply.header('etag', `W/"${version}"`);
+    return resource;
   }
 
   @Get(':type')

@@ -87,6 +87,8 @@ enum ObservationType {
 enum ObservationSource {
   CLINIC
   PATIENT
+  /// HIS 以 FHIR 寫入 API 回寫（例如診間量測的血壓）
+  HIS
 }
 
 enum CarePlanStatus {
@@ -843,22 +845,25 @@ model QuestionnaireResponse {
 
 /// 健康數據（體重、血壓、睡眠……）。代碼對應 LOINC，Phase 4 匯出 FHIR Observation。
 model Observation {
-  clinicId     String            @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
-  id           String            @id @default(uuid(7)) @db.Uuid
-  patientId    String            @map("patient_id") @db.Uuid
-  type         ObservationType
-  value        Decimal           @db.Decimal(7, 2)
+  clinicId      String            @default(dbgenerated("(NULLIF(current_setting('app.clinic_id'::text, true), ''::text))::uuid")) @map("clinic_id") @db.Uuid
+  id            String            @id @default(uuid(7)) @db.Uuid
+  patientId     String            @map("patient_id") @db.Uuid
+  type          ObservationType
+  value         Decimal           @db.Decimal(7, 2)
   /// 血壓的舒張壓
-  value2       Decimal?          @db.Decimal(7, 2)
-  observedAt   DateTime          @map("observed_at")
-  source       ObservationSource @default(CLINIC)
-  note         String?
-  recordedById String?           @map("recorded_by_id") @db.Uuid
-  createdAt    DateTime          @default(now()) @map("created_at")
-  deletedAt    DateTime?         @map("deleted_at")
+  value2        Decimal?          @db.Decimal(7, 2)
+  observedAt    DateTime          @map("observed_at")
+  source        ObservationSource @default(CLINIC)
+  note          String?
+  recordedById  String?           @map("recorded_by_id") @db.Uuid
+  /// HIS 回寫時 FHIR identifier（system|value），同一筆不會重複寫入
+  hisIdentifier String?           @map("his_identifier")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  deletedAt     DateTime?         @map("deleted_at")
 
   patient Patient @relation(fields: [patientId], references: [id])
 
+  @@unique([clinicId, hisIdentifier])
   @@index([clinicId, patientId, type, observedAt])
   @@map("observation")
 }
