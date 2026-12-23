@@ -997,6 +997,11 @@ export async function cleanupDemoVisitorData(
       data: { voidedAt: now, voidReason: '示範站試用資料已清除' },
     });
     imported = { removedAppointments, voidedDispenses };
+    // 試用者以「HIS 回寫」金鑰寫入的健康數據（同時釋出 identifier，下一位可用同樣的範例）
+    await tx.observation.updateMany({
+      where: { source: 'HIS', deletedAt: null, createdAt: { lt: before } },
+      data: { deletedAt: now, hisIdentifier: null },
+    });
 
     // 試用者確認過的示範告警重新打開，下一位試用者仍看得到「待處理」的範例；
     // 以來源 IP 辨認示範告警，試用者自己觸發的告警照常保留確認結果

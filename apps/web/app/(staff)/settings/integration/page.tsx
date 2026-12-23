@@ -204,7 +204,7 @@ function CreatedKeyDialog({
           )}
           <Alert className="bg-ochre-100 text-ochre-700">
             {canRead && '讀取權限不含完整身分證字號與醫師欄位。'}
-            {canWrite && '回寫權限只能新增健康數據、更新就診狀態與 HIS 就診序號，不能讀取資料。'}
+            {canWrite && '回寫權限只能新增健康數據、更新就診狀態與 HIS 就診序號。'}
             {canImport && '匯入權限只能新增病患、預約與領藥紀錄，不能讀取資料。'}
             外洩時請立即撤銷。
           </Alert>

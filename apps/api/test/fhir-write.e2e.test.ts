@@ -1,5 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { withTenant } from '@yangbenbu/db';
+import { cleanupDemoVisitorData, withTenant } from '@yangbenbu/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ACCOUNTS, as, clinicIdBySlug, db, login, startApp, type Caller } from './helpers';
 
@@ -194,6 +194,29 @@ describe('新增健康數據（Observation）', () => {
       tx.observation.count({ where: { hisIdentifier: `${HIS}|OBS-0002` } }),
     );
     expect(count).toBe(1);
+  });
+
+  it('示範站：回寫的健康數據 24 小時後清除並釋出 identifier，不影響診所自己的紀錄', async () => {
+    const chart = { identifier: { system: CHART, value: 'P00072' } };
+    const extra = { identifier: [{ system: HIS, value: 'OBS-DEMO' }] };
+    const first = await call('POST', '/Observation', writeKey, weight(chart, 55, extra));
+    expect(first.status).toBe(201);
+    const alive = (where: object) =>
+      withTenant(db, yangbenId, (tx) =>
+        tx.observation.count({ where: { deletedAt: null, ...where } }),
+      );
+    const others = await alive({ source: { not: 'HIS' } });
+    await withTenant(db, yangbenId, (tx) =>
+      tx.observation.updateMany({
+        where: { id: first.body.id },
+        data: { createdAt: new Date(Date.now() - 25 * 3_600_000) },
+      }),
+    );
+    await cleanupDemoVisitorData(db, yangbenId, new Date());
+    expect(await alive({ id: first.body.id })).toBe(0);
+    expect(await alive({ source: { not: 'HIS' } })).toBe(others);
+    const again = await call('POST', '/Observation', writeKey, weight(chart, 55, extra));
+    expect(again.status).toBe(201);
   });
 
   it('內容不正確回 422 與 OperationOutcome：不支援的代碼、超出範圍、單位不符、未來時間、缺少時區', async () => {
