@@ -75,6 +75,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'fhir.read': 'FHIR 讀取',
   'fhir.search': 'FHIR 查詢',
   'fhir.everything': '匯出病患 FHIR 資料',
+  'fhir.create': 'HIS 回寫健康數據',
+  'fhir.update': 'HIS 回寫就診狀態',
   'fhir.export': '匯出全診所 FHIR 資料',
   'fhir.bulk_export.request': '申請 FHIR 非同步匯出',
   'fhir.bulk_export.download': '下載 FHIR 匯出檔',

@@ -69,7 +69,7 @@ export class FhirController {
     private readonly writer: FhirWriteService,
   ) {}
 
-  // ── 寫入（HIS 回寫）：需要「HIS 回寫」範圍的金鑰，或具相同權限的員工 ───────────
+  // ── 寫入（HIS 回寫）：只接受具「HIS 回寫」範圍的金鑰 ───────────
 
   /** 新增健康數據；If-None-Exist: identifier=system|value 為條件式新增（重送不會重複） */
   @Post('Observation')

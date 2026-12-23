@@ -211,6 +211,12 @@ describe('新增健康數據（Observation）', () => {
       expect(res.status).toBe(422);
       expect(res.body.resourceType).toBe('OperationOutcome');
     }
+    // If-None-Exist 格式錯誤（缺少 |、編碼不正確）是 422，不是 500
+    for (const h of ['identifier=OBS-1', 'identifier=%E0%A4%A', 'code=1|2'])
+      expect(
+        (await call('POST', '/Observation', writeKey, weight(ref, 60), { 'if-none-exist': h }))
+          .status,
+      ).toBe(422);
     const missing = await call(
       'POST',
       '/Observation',
@@ -220,7 +226,7 @@ describe('新增健康數據（Observation）', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('權限：唯讀金鑰不能寫入、回寫金鑰不能讀取、別家診所的病患 404、SMART／匯入路徑不受影響', async () => {
+  it('權限：唯讀金鑰不能寫入、回寫金鑰不能讀取、別家診所的病患 404、也不能呼叫匯入', async () => {
     expect(
       (await call('POST', '/Observation', readKey, weight({ reference: `Patient/${pid.a}` }, 60)))
         .status,
@@ -234,6 +240,14 @@ describe('新增健康數據（Observation）', () => {
       weight({ reference: `Patient/${pid.a}` }, 60),
     );
     expect(other.status).toBe(404);
+    // 管理者不能寫健康數據，也不能用登入身分從這裡繞過
+    const staff = await admin(
+      'POST',
+      '/fhir/Observation',
+      weight({ reference: `Patient/${pid.a}` }, 60),
+    );
+    expect(staff.status).toBe(403);
+    expect(staff.body.issue[0].details.coding[0].code).toBe('API_KEY_REQUIRED');
     // 回寫金鑰不能呼叫匯入
     const imp = await app.inject({
       method: 'POST',

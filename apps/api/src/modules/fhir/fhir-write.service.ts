@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -95,6 +96,18 @@ export class FhirWriteService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * 只接受金鑰：回寫的來源一律標示為 HIS。員工（包含管理者）登入時照畫面上的權限操作，
+   * 不能藉由這裡繞過「健康數據只有醫師與健管師能寫」的規則。
+   */
+  private assertApiKey(auth: AuthContext) {
+    if (!auth.apiKey)
+      throw new ForbiddenException({
+        code: 'API_KEY_REQUIRED',
+        message: 'HIS 回寫只接受具「HIS 回寫」範圍的 API 金鑰',
+      });
+  }
 
   private clinic(auth: AuthContext) {
     return this.prisma.clinic.findUniqueOrThrow({ where: { id: auth.clinicId } });
@@ -196,6 +209,7 @@ export class FhirWriteService {
     body: unknown,
     ifNoneExist: string | undefined,
   ): Promise<{ created: boolean; resource: FhirResource }> {
+    this.assertApiKey(auth);
     const resource = obj(body);
     if (!resource)
       throw new BadRequestException({ code: 'INVALID_BODY', message: '請送出 FHIR JSON' });
@@ -205,7 +219,13 @@ export class FhirWriteService {
     if (ifNoneExist !== undefined) {
       const m = /^identifier=(.+)$/.exec(ifNoneExist.trim());
       if (!m) throw invalid('If-None-Exist 只支援 identifier=system|value');
-      conditional = decodeURIComponent(m[1]!);
+      try {
+        conditional = decodeURIComponent(m[1]!);
+      } catch {
+        throw invalid('If-None-Exist 的網址編碼不正確');
+      }
+      if (!/^[^|]+\|.+$/.test(conditional) || conditional.length > MAX_IDENTIFIER)
+        throw invalid('If-None-Exist 只支援 identifier=system|value');
       if (key && conditional !== key) throw invalid('If-None-Exist 與資源的 identifier 不一致');
     }
     const hisIdentifier = key ?? conditional;
@@ -277,6 +297,7 @@ export class FhirWriteService {
     body: unknown,
     ifMatch: string | undefined,
   ): Promise<FhirResource> {
+    this.assertApiKey(auth);
     const resource = obj(body);
     if (!resource)
       throw new BadRequestException({ code: 'INVALID_BODY', message: '請送出 FHIR JSON' });
@@ -373,9 +394,21 @@ export class FhirWriteService {
         });
       const full = await tx.visit.findUniqueOrThrow({
         where: { id },
-        include: { doctor: { select: { id: true, name: true } } },
+        include: {
+          doctor: { select: { id: true, name: true } },
+          services: { where: { removedAt: null }, select: { serviceId: true } },
+        },
       });
-      return toFhirEncounter(full, [], clinic);
+      const services = await tx.service.findMany({
+        where: { id: { in: full.services.map((x) => x.serviceId) } },
+        select: { id: true, name: true },
+      });
+      const names = new Map(services.map((x) => [x.id, x.name]));
+      return toFhirEncounter(
+        full,
+        full.services.map((x) => names.get(x.serviceId) ?? '服務'),
+        clinic,
+      );
     });
   }
 }

@@ -326,6 +326,14 @@ describe('Token 與資料存取', () => {
       headers: { authorization: `Bearer ${access}` },
     });
     expect(other.statusCode).toBe(403);
+    // 病患授權的 App 只能讀，不能使用 HIS 回寫
+    const write = await app.inject({
+      method: 'POST',
+      url: '/api/v1/fhir/Observation',
+      headers: { authorization: `Bearer ${access}` },
+      payload: { resourceType: 'Observation' },
+    });
+    expect(write.statusCode).toBe(403);
   });
 
   it('PKCE 驗證碼錯誤、redirect_uri 不符、授權碼重複使用都會失敗；重複使用會撤銷已發的 token', async () => {

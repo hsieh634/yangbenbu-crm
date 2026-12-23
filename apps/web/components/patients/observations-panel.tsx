@@ -187,6 +187,11 @@ export function ObservationsPanel({ patientId }: { patientId: string }) {
                           自填
                         </Badge>
                       )}
+                      {o.source === 'HIS' && (
+                        <Badge className="ml-2" title="由 HIS 回寫">
+                          HIS
+                        </Badge>
+                      )}
                     </span>
                     {can('health:write') && (
                       <Button

@@ -55,13 +55,13 @@ function FhirCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>FHIR 唯讀 API</CardTitle>
+        <CardTitle>FHIR API</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <p className="text-ink-muted">
           依衛福部「臺灣核心實作指引（TW Core
           IG）」的格式輸出病患、就診、健康數據、問卷、領藥與預約。 HIS、健康存摺類 App
-          或資料平台可用 API 金鑰讀取。
+          或資料平台可用 API 金鑰讀取；HIS 可用「HIS 回寫」金鑰送回健康數據與就診完成狀態。
         </p>
         <div>
           <p className="text-xs text-ink-muted">FHIR Base URL</p>
@@ -128,9 +128,16 @@ function CreatedKeyDialog({
   const copy = useCopy();
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   const canRead = !!created?.scopes.includes('fhir:read');
+  const canWrite = !!created?.scopes.includes('fhir:write');
   const canImport = !!created?.scopes.includes('import:write');
   const example = created
     ? `curl -H "Authorization: Bearer ${created.key}" \\\n  ${origin}/api/v1/fhir/Patient?identifier=P00001`
+    : '';
+  const writeExample = created
+    ? `curl -X PUT -H "Authorization: Bearer ${created.key}" \\
+  -H "Content-Type: application/fhir+json" \\
+  -d '{"resourceType":"Encounter","id":"<就診 ID>","status":"finished"}' \\
+  ${origin}/api/v1/fhir/Encounter/<就診 ID>`
     : '';
   return (
     <Dialog
@@ -161,6 +168,14 @@ function CreatedKeyDialog({
               </pre>
             </div>
           )}
+          {canWrite && (
+            <div>
+              <p className="text-xs text-ink-muted">HIS 回寫範例：批價完成後標記就診完成</p>
+              <pre className="mt-1 overflow-x-auto rounded-md bg-paper px-2 py-1.5 text-xs">
+                {writeExample}
+              </pre>
+            </div>
+          )}
           {canImport && (
             <div className="rounded-md border border-line p-3">
               <p className="font-medium">HIS 資料夾自動匯入</p>
@@ -188,7 +203,8 @@ function CreatedKeyDialog({
             </div>
           )}
           <Alert className="bg-ochre-100 text-ochre-700">
-            {canRead && '讀取權限為唯讀，不含完整身分證字號與醫師欄位。'}
+            {canRead && '讀取權限不含完整身分證字號與醫師欄位。'}
+            {canWrite && '回寫權限只能新增健康數據、更新就診狀態與 HIS 就診序號，不能讀取資料。'}
             {canImport && '匯入權限只能新增病患、預約與領藥紀錄，不能讀取資料。'}
             外洩時請立即撤銷。
           </Alert>
@@ -386,7 +402,7 @@ function ApiKeysCard() {
                   {k.name} {k.revokedAt && <Badge>已撤銷</Badge>}
                   <span className="mt-0.5 flex gap-1">
                     {k.scopes.map((scope) => (
-                      <Badge key={scope} tone={scope === 'import:write' ? 'ochre' : 'jade'}>
+                      <Badge key={scope} tone={scope === 'fhir:read' ? 'jade' : 'ochre'}>
                         {API_KEY_SCOPE_LABELS[scope]}
                       </Badge>
                     ))}
@@ -451,7 +467,7 @@ function ApiKeysCard() {
         open={!!confirm}
         onClose={() => setConfirm(null)}
         title={`撤銷「${confirm?.name ?? ''}」？`}
-        description="撤銷後立即失效，使用這把金鑰的系統將無法再讀取資料。此動作無法復原。"
+        description="撤銷後立即失效，使用這把金鑰的系統將無法再讀取或寫入資料。此動作無法復原。"
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirm(null)}>
