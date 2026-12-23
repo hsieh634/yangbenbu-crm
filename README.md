@@ -203,7 +203,7 @@ API 改 port：在 `.env` 修改 `API_PORT`，並把 `API_URL` 改成相同的 p
 
 ## 部署
 
-一個 `Dockerfile`，`api`／`worker`／`web` 三個正式環境目標，加上單一容器的 `demo` 目標（前端 + API + Worker，啟動時自動套用 migration 與示範資料）。公開示範站可用 `render.yaml` 一鍵部署到 Render，資料庫用 Neon。
+一個 `Dockerfile`，`api`／`worker`／`web` 三個正式環境目標，加上單一容器的 `demo` 目標（前端 + API + Worker，啟動時自動套用 migration 與示範資料）。公開示範站可用 `render.yaml` 一次部署到 Render（含資料庫，不需填任何連線字串）。
 
 串接真的 LINE 官方帳號的步驟見部署文件「LINE 設定」一節。
 

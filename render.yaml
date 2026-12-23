@@ -1,18 +1,32 @@
-# Render Blueprint：公開示範站（單一容器：前端 + API + Worker）
-# 使用方式見 docs/04-部署.md。Starter 方案（不休眠）；資料庫使用 Neon（免費方案），連線字串於建立時填入。
+# Render Blueprint：公開示範站（單一容器：前端 + API + Worker，加上一個 PostgreSQL）
+# 使用方式見 docs/04-部署.md。金鑰與資料庫連線都由 Render 自動產生，建立時不需要填任何值。
+databases:
+  - name: yangbenbu-demo-db
+    # Worker 全天連著資料庫，不適合「閒置休眠、按時數計額度」的免費資料庫
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    region: singapore
+    postgresMajorVersion: '16'
+    databaseName: yangbenbu
+    user: yangbenbu
+    # 只允許同區域的私有網路連線，不開放外部
+    ipAllowList: []
+
 services:
   - type: web
     name: yangbenbu-demo
     runtime: docker
-    plan: starter
+    plan: 0.5c-512mb
     region: singapore
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /login
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     envVars:
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: yangbenbu-demo-db
+          property: connectionString
       # Render 產生隨機 256 位元值（base64），正好是欄位加密需要的 32 bytes
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
