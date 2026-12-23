@@ -15,8 +15,10 @@ function handleAuthError(err: unknown) {
     const [, slug, sub] = liff;
     // 整頁重新載入：清掉記憶體中的病患資料
     if (err.status === 401 && sub) {
+      // SMART 授權頁：登入後回到同一個授權請求
+      const from = sub === '/authorize' ? `${sub}${window.location.search}` : sub;
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = `/liff/${slug}?from=${encodeURIComponent(sub)}`;
+      window.location.href = `/liff/${slug}?from=${encodeURIComponent(from)}`;
     } else if (err.code === 'NOT_BOUND' && sub !== '/bind') {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.href = `/liff/${slug}/bind`;

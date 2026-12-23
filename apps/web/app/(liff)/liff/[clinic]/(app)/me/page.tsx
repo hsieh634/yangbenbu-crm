@@ -1,7 +1,12 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
-import type { MeDispense, MePackage } from '@yangbenbu/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  SMART_RESOURCE_LABELS,
+  type MeDispense,
+  type MePackage,
+  type SmartGrantItem,
+} from '@yangbenbu/shared';
 import { useState } from 'react';
 import { PatientHeader, Progress, Section } from '@/components/liff/tab-bar';
 import { Button } from '@/components/ui/button';
@@ -9,7 +14,76 @@ import { Dialog } from '@/components/ui/dialog';
 import { Alert, Skeleton } from '@/components/ui/feedback';
 import { api } from '@/lib/api';
 import { useClinicSlug, useProfile, todayInTaipei } from '@/lib/patient';
-import { formatDay } from '@/lib/utils';
+import { formatDateTime, formatDay } from '@/lib/utils';
+
+/** 病患授權的第三方 App（SMART on FHIR）：可隨時取消 */
+function AuthorizedApps() {
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState<SmartGrantItem | null>(null);
+  const grants = useQuery({
+    queryKey: ['me', 'smart', 'grants'],
+    queryFn: () => api<SmartGrantItem[]>('/me/smart/grants'),
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => api<void>(`/me/smart/grants/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setConfirm(null);
+      void qc.invalidateQueries({ queryKey: ['me', 'smart', 'grants'] });
+    },
+  });
+  // 沒有授權過任何 App 時不顯示，避免讓一般病患困惑
+  if (!grants.data?.length) return null;
+  return (
+    <Section title="已授權的 App">
+      <ul className="divide-y divide-line text-sm">
+        {grants.data.map((g) => (
+          <li key={g.id} className="flex items-start justify-between gap-3 py-2">
+            <div className="min-w-0">
+              <p className="font-medium">{g.appName}</p>
+              <p className="text-ink-muted">
+                {g.resources.map((r) => SMART_RESOURCE_LABELS[r].replace(/（.*）/, '')).join('、')}
+              </p>
+              <p className="text-xs text-ink-muted">
+                授權於 {formatDateTime(g.createdAt)}
+                {g.lastUsedAt && `・最近讀取 ${formatDateTime(g.lastUsedAt)}`}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0 text-danger"
+              onClick={() => setConfirm(g)}
+            >
+              取消授權
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Dialog
+        open={!!confirm}
+        onClose={() => setConfirm(null)}
+        title={`取消「${confirm?.appName ?? ''}」的授權？`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>
+              保留
+            </Button>
+            <Button
+              variant="danger"
+              disabled={revoke.isPending}
+              onClick={() => confirm && revoke.mutate(confirm.id)}
+            >
+              取消授權
+            </Button>
+          </>
+        }
+      >
+        <p>取消後這個 App 立即無法再讀取您的資料。之後想再使用，需要從 App 重新授權。</p>
+        {revoke.error && <Alert className="mt-3">{revoke.error.message}</Alert>}
+      </Dialog>
+    </Section>
+  );
+}
 
 export default function PatientMePage() {
   const slug = useClinicSlug();
@@ -95,6 +169,8 @@ export default function PatientMePage() {
         )}
       </Section>
 
+      <AuthorizedApps />
+
       <div className="space-y-2 pt-2">
         <Button
           variant="secondary"
@@ -129,8 +205,8 @@ export default function PatientMePage() {
         }
       >
         <p>
-          解除後，這個 LINE
-          帳號將看不到您的資料，也不會再收到預約與療程提醒。之後可以用手機與生日重新綁定。
+          解除後，這個 LINE 帳號將看不到您的資料，也不會再收到預約與療程提醒；您授權過的 App
+          也會一併取消。之後可以用手機與生日重新綁定。
         </p>
         {unbind.error && <Alert className="mt-3">{unbind.error.message}</Alert>}
       </Dialog>

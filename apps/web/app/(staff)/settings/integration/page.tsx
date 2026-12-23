@@ -24,6 +24,7 @@ import {
   hisSyncConfig,
 } from '@/components/integration/his-sync-card';
 import { RecordImportCard } from '@/components/integration/record-import-card';
+import { SmartAppsCard } from '@/components/integration/smart-apps-card';
 import { RequirePermission } from '@/components/shell/guards';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -707,12 +708,12 @@ export default function IntegrationPage() {
     <RequirePermission permission="integration:manage">
       <PageHeader
         title="資料介接"
-        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、HIS 病患名單、預約與領藥紀錄匯入（手動上傳或診所電腦自動同步）。"
+        description="與 HIS、健康 App 或資料平台交換資料：FHIR 標準格式輸出、API 金鑰、病患授權 App（SMART on FHIR）、HIS 病患名單、預約與領藥紀錄匯入（手動上傳或診所電腦自動同步）。"
       />
       <div className="space-y-6">
         {options.data?.demoMode && (
           <Alert className="bg-ochre-100 text-ochre-700">
-            示範站：所有試用者共用資料。您建立的 API 金鑰與匯入的資料保留{' '}
+            示範站：所有試用者共用資料。您建立的 API 金鑰、註冊的 App 與匯入的資料保留{' '}
             {DEMO_VISITOR_DATA_TTL_HOURS} 小時後自動清除，每次最多匯入 {IMPORT_LIMITS.demoMaxRows}{' '}
             筆。
           </Alert>
@@ -721,6 +722,7 @@ export default function IntegrationPage() {
           <FhirCard />
           <ApiKeysCard />
         </div>
+        <SmartAppsCard />
         {can('data:import') && <ImportCard />}
         {can('data:import') && <RecordImportCard />}
         {can('data:import') && <HisSyncCard />}

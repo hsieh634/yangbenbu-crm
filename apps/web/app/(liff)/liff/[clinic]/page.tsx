@@ -13,6 +13,15 @@ import { useClinicSlug } from '@/lib/patient';
 
 /** 登入後前往的頁面：只接受站內的病患端路徑 */
 function safeFrom(from: string | null): string {
+  // SMART 授權頁帶著加密的授權請求：重新編碼，避免 base64 的 + 被當成空白
+  const authorize = /^\/authorize\?request=(.+)$/.exec(from ?? '');
+  if (authorize) {
+    try {
+      return `/authorize?request=${encodeURIComponent(decodeURIComponent(authorize[1]!))}`;
+    } catch {
+      return '/home';
+    }
+  }
   return from && /^\/[a-z0-9/_-]*$/i.test(from) && !from.startsWith('//') ? from : '/home';
 }
 
