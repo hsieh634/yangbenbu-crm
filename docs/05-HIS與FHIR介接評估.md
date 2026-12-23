@@ -184,6 +184,26 @@ DELETE .../bulk-status/{id}   → 取消並刪除
 - 員工可在「資料介接」頁按「開始匯出」，完成後直接下載各個檔案（需要「資料匯出」權限）
 - `GET /metadata` 的 CapabilityStatement 已宣告 `$export` 操作
 
+### 4.6 SMART on FHIR：病患授權第三方 App
+
+衛福部推動的 SMART on FHIR 讓病患把自己的資料授權給健康管理、保險、個人健康紀錄等 App，不必經過診所人工匯出。養本簿實作 SMART App Launch 的 standalone patient launch：
+
+1. 管理者在「資料介接」頁註冊 App（名稱、導向網址、可申請的資料），取得 `client_id`（機密用戶端另有密鑰）
+2. App 從 `{FHIR Base URL}/.well-known/smart-configuration` 取得授權與 token 端點
+3. App 把病患導到授權端點，病患在 LINE 病患端看到 App 名稱、要讀取的資料與導回的網站，按「允許」
+4. App 以授權碼 + PKCE 換得 access token 與 `patient`（病患 ID），之後以 `Authorization: Bearer ybs_...` 呼叫既有的 FHIR API
+
+| 端點                                               | 說明                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------- |
+| `GET /api/v1/fhir/.well-known/smart-configuration` | 探索文件（授權、token、revoke 端點、支援的 scope 與 PKCE 方法）            |
+| `GET /api/v1/smart/authorize`                      | 授權端點，導向病患端同意畫面                                               |
+| `POST /api/v1/smart/token`                         | `authorization_code`、`refresh_token`（表單格式，支援 Basic 與 post 驗證） |
+| `POST /api/v1/smart/revoke`                        | 撤銷 token（RFC 7009）                                                     |
+
+可申請的範圍：`patient/Patient`、`Observation`、`QuestionnaireResponse`、`Encounter`、`Appointment`、`MedicationDispense` 的讀取（v1 `.read`、v2 `.rs`、`patient/*`），以及 `offline_access`。CapabilityStatement 以 `SMART-on-FHIR` security service 與 oauth-uris 擴充宣告。
+
+示範站內建一個「第三方 App」（`/smart-demo`），在「資料介接」頁按「填入內建示範 App」註冊後，可用示範病患走完整個流程，並在病患端取消後看到 App 立即讀不到資料。安全設計見 [03 安全設計 2.5](03-安全設計.md)。
+
 ## 5. 上線前要和 HIS 廠商確認的事
 
 1. **能匯出哪些資料、什麼格式**：病患名單一定要有病歷號、姓名、生日、電話；有身分證字號最好（比對最可靠）
@@ -195,8 +215,7 @@ DELETE .../bulk-status/{id}   → 取消並刪除
 
 ## 6. 尚未完成與後續建議
 
-| 項目                     | 說明                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| SMART on FHIR／OAuth 2.0 | 目前以 API 金鑰認證，適合點對點介接；若要讓病患授權第三方 App 讀取，需改用 OAuth |
-| 寫入 API                 | 目前唯讀。若 HIS 要回寫（例如就診完成），需另外設計對照與衝突處理                |
-| 中醫證型、治則的代碼化   | 目前為自由文字；若未來要交換，可參考衛福部中醫相關代碼表再行對應                 |
+| 項目                   | 說明                                                              |
+| ---------------------- | ----------------------------------------------------------------- |
+| 寫入 API               | 目前唯讀。若 HIS 要回寫（例如就診完成），需另外設計對照與衝突處理 |
+| 中醫證型、治則的代碼化 | 目前為自由文字；若未來要交換，可參考衛福部中醫相關代碼表再行對應  |
