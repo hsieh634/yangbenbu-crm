@@ -4,6 +4,8 @@
 
 定位為 **HIS 之上的 CRM／健康管理層**：健保卡、申報、處方交給既有 HIS；養本簿負責今日看板、跨職務交接、預約、療程堂數、領藥追蹤、體質問卷、健康數據、調理方案、診後追蹤、報表與 LINE 互動，並以 FHIR（臺灣核心實作指引）和 HIS、其他系統交換資料。
 
+**線上試用**：[yangbenbu-demo.onrender.com](https://yangbenbu-demo.onrender.com)（[試用指南](https://yangbenbu-demo.onrender.com/guide)）。免費主機閒置後會休眠，第一次開啟約需 1 分鐘；登入頁下方有示範帳號，資料皆為虛構。
+
 ![今日看板](docs/screenshots/board.png)
 
 | 就診單：醫師欄位、服務項目自動扣堂、交接備註     | 預約：依醫師分欄，點空位直接預約                     |
