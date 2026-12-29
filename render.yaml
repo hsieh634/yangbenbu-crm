@@ -21,6 +21,9 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /login
+    # 自訂網域：DNS 需有 CNAME yangbenbu → yangbenbu-demo.onrender.com
+    domains:
+      - yangbenbu.stmaxtest.com
     autoDeployTrigger: checksPass
     envVars:
       - key: DATABASE_URL
