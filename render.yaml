@@ -35,6 +35,9 @@ services:
         generateValue: true
       - key: FIELD_HASH_KEY
         generateValue: true
+      # LINE 訊息、告警通知與 FHIR 對外使用的網址
+      - key: PUBLIC_APP_URL
+        value: https://yangbenbu.stmaxtest.com
       - key: COOKIE_SECURE
         value: 'true'
       - key: DEMO_MODE
