@@ -1,16 +1,5 @@
-# Render Blueprint：公開示範站（單一容器：前端 + API + Worker，加上一個 PostgreSQL），預設使用免費方案
-# 使用方式見 docs/04-部署.md。金鑰與資料庫連線都由 Render 自動產生，建立時不需要填任何值。
-databases:
-  - name: yangbenbu-demo-db
-    # 免費方案：建立 30 天後到期。長期使用改為 0.1c-256mb 並加上 diskSizeGB: 1
-    plan: free
-    region: singapore
-    postgresMajorVersion: '16'
-    databaseName: yangbenbu
-    user: yangbenbu
-    # 只允許同區域的私有網路連線，不開放外部
-    ipAllowList: []
-
+# Render Blueprint：公開示範站（單一容器：前端 + API + Worker），使用免費方案，資料庫放在 Neon 免費版
+# 使用方式見 docs/04-部署.md。金鑰由 Render 自動產生，只需要填 DEMO_DATABASE_URL。
 services:
   - type: web
     name: yangbenbu-demo
@@ -26,11 +15,7 @@ services:
       - yangbenbu.stmaxtest.com
     autoDeployTrigger: checksPass
     envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: yangbenbu-demo-db
-          property: connectionString
-      # 改用其他 PostgreSQL（例如 Neon）時在 Render 的 Environment 頁填入，會優先於 DATABASE_URL
+      # Neon 的連線字串：第一次建立時由畫面詢問，之後在 Render 的 Environment 頁修改
       - key: DEMO_DATABASE_URL
         sync: false
       # Render 產生隨機 256 位元值（base64），正好是欄位加密需要的 32 bytes
