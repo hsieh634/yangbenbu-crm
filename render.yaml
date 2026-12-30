@@ -30,6 +30,9 @@ services:
         fromDatabase:
           name: yangbenbu-demo-db
           property: connectionString
+      # 改用其他 PostgreSQL（例如 Neon）時在 Render 的 Environment 頁填入，會優先於 DATABASE_URL
+      - key: DEMO_DATABASE_URL
+        sync: false
       # Render 產生隨機 256 位元值（base64），正好是欄位加密需要的 32 bytes
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
